@@ -811,6 +811,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openAdminModal() {
+        val user = _uiState.value.currentUser
+        if (user != null && !user.isAdmin) return
         _uiState.update { it.copy(showAdminModal = true, adminPinError = "") }
     }
 

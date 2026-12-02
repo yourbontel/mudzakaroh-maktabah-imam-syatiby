@@ -1,6 +1,6 @@
 {
   "name": "mudzakaroh-maktabah-imam-syatiby",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "private": true,
   "type": "module",
   "description": "Aplikasi web, PWA, dan Android (Capacitor) Mudzakaroh Maktabah Imam Syatiby — Perpustakaan kitab Islam klasik on-demand dengan pembaca dwibahasa & latihan Arab-first.",
