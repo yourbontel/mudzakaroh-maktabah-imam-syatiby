@@ -181,7 +181,31 @@ data class UserAccount(
     val username: String,
     val name: String,
     val classCode: String,
-    val isAdmin: Boolean = false
+    val isAdmin: Boolean = false,
+    val canAdmin: Boolean = false
+)
+
+enum class KajianMarkerKind {
+    PLANNED,
+    COMPLETED
+}
+
+data class KajianMarkerEntry(
+    val unitId: String,
+    val unitNumber: Int,
+    val unitTitle: String,
+    val unitTitleAr: String = "",
+    val subtopicTitle: String = "",
+    val bookPage: Int,
+    val pageIdx: Int,
+    val note: String = "",
+    val updatedAt: String = "",
+    val updatedBy: String = ""
+)
+
+data class BookKajianMarkers(
+    val planned: KajianMarkerEntry? = null,
+    val completed: KajianMarkerEntry? = null
 )
 
 data class LocalStudentCredential(
@@ -195,7 +219,8 @@ data class AccessConfig(
     val updatedAt: String = "",
     val lockedBooks: Set<String> = emptySet(),
     val lockedMaterials: Set<String> = emptySet(),
-    val lockedQuizzes: Set<String> = emptySet()
+    val lockedQuizzes: Set<String> = emptySet(),
+    val kajianMarkers: Map<String, BookKajianMarkers> = emptyMap()
 )
 
 data class VersionManifest(

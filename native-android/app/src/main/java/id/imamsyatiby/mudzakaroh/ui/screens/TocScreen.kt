@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.imamsyatiby.mudzakaroh.model.KajianMarkerKind
 import id.imamsyatiby.mudzakaroh.ui.components.EditorialCard
 import id.imamsyatiby.mudzakaroh.ui.theme.ArabicFonts
 import id.imamsyatiby.mudzakaroh.ui.theme.LocalEditorialPalette
@@ -48,6 +49,7 @@ fun TocScreen(
     val pct = ((bs.completed * 100f) / bs.totalUnits.coerceAtLeast(1)).toInt()
     val q = state.tocSearch.trim().lowercase()
     val isAdmin = state.currentUser?.isAdmin == true
+    val bookKajian = state.accessConfig.kajianMarkers[state.currentBookId]
 
     val visibleModules = bd.toc.modules.mapNotNull { mod ->
         val filteredUnits = mod.units.filter { u ->
@@ -85,6 +87,116 @@ fun TocScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${bd.toc.stats.totalModules} Modul • ${bd.toc.stats.totalPages} Halaman", fontSize = 11.sp, color = p.textLight)
                     Text("Latihan: ${bs.correct}/${bs.totalEx} Benar", fontSize = 11.sp, color = p.textLight)
+                }
+            }
+        }
+
+        if (bookKajian?.planned != null || bookKajian?.completed != null) {
+            item {
+                EditorialCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Event, contentDescription = null, tint = p.accentText, modifier = Modifier.size(16.dp))
+                            Text("PENANDA KAJIAN KITAB", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = p.bgApp,
+                                border = BorderStroke(1.dp, p.border),
+                                modifier = Modifier.clickable { vm.copyKajianSummary(state.currentBookId) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Salin", tint = p.textMuted, modifier = Modifier.size(12.dp))
+                                    Text("Salin", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = p.accent,
+                                modifier = Modifier.clickable { vm.shareKajianToWhatsApp(state.currentBookId) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = "Share WA", tint = Color.White, modifier = Modifier.size(12.dp))
+                                    Text("Share WA", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    bookKajian.completed?.let { c ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.goldSoft)
+                                .border(1.dp, p.gold.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("🏁 Batas Selesai Kajian • hlm. ${c.bookPage}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                                Text("Unit ${c.unitNumber}: ${c.unitTitle}", fontSize = 11.sp, color = p.textMuted)
+                                if (c.note.isNotBlank()) {
+                                    Text(c.note, fontSize = 10.sp, color = p.textLight)
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = { vm.openKajianMarkerPage(state.currentBookId, KajianMarkerKind.COMPLETED) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Buka", fontSize = 11.sp, color = p.textMain)
+                            }
+                        }
+                        if (bookKajian.planned != null) Spacer(Modifier.height(8.dp))
+                    }
+
+                    bookKajian.planned?.let { pl ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.accentSoft)
+                                .border(1.dp, p.accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("📌 Akan Dibahas • hlm. ${pl.bookPage}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                                Text("Unit ${pl.unitNumber}: ${pl.unitTitle}", fontSize = 11.sp, color = p.textMuted)
+                                if (pl.note.isNotBlank()) {
+                                    Text(pl.note, fontSize = 10.sp, color = p.textLight)
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = { vm.openKajianMarkerPage(state.currentBookId, KajianMarkerKind.PLANNED) },
+                                colors = ButtonDefaults.buttonColors(containerColor = p.accent),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Buka", fontSize = 11.sp, color = Color.White)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -197,6 +309,8 @@ fun TocScreen(
                                 val key = vm.uKey(state.currentBookId, u.unitId)
                                 val adminMatLock = state.accessConfig.lockedMaterials.contains(key)
                                 val adminQuizLock = state.accessConfig.lockedQuizzes.contains(key)
+                                val hasPlanned = bookKajian?.planned?.unitId == u.unitId
+                                val hasCompleted = bookKajian?.completed?.unitId == u.unitId
 
                                 HorizontalDivider(color = p.border)
                                 Column(modifier = Modifier.padding(14.dp)) {
@@ -223,14 +337,36 @@ fun TocScreen(
                                             }
                                             Text("hlm. ${u.bookPageStart}–${u.bookPageEnd} • ${u.pageCount} hlm", fontSize = 11.sp, color = p.textLight)
                                         }
-                                        if (qAns > 0) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(p.goldSoft)
-                                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                            ) {
-                                                Text("Kuis $qCor/$qTotal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            if (hasPlanned) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(p.accentSoft)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text("Kajian hlm. ${bookKajian?.planned?.bookPage}", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                                                }
+                                            }
+                                            if (hasCompleted) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(p.goldSoft)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text("Selesai hlm. ${bookKajian?.completed?.bookPage}", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                                                }
+                                            }
+                                            if (qAns > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(p.goldSoft)
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text("Kuis $qCor/$qTotal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                                                }
                                             }
                                         }
                                     }

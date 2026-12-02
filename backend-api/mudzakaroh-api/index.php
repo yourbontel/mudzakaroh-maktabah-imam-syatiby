@@ -142,21 +142,24 @@ function loadAccessConfig(PDO $pdo): array
 {
     $stmt = $pdo->query('SELECT config_json, updated_at FROM mudzakaroh_access_config WHERE id = 1 LIMIT 1');
     $row = $stmt->fetch();
-    if (!$row) {
-        return [
-            'updated_at' => gmdate('Y-m-d'),
-            'locked_books' => [],
-            'locked_materials' => [],
-            'locked_quizzes' => [],
-        ];
-    }
-    $cfg = json_decode($row['config_json'], true);
-    return is_array($cfg) ? $cfg : [
+    $default = [
         'updated_at' => gmdate('Y-m-d'),
         'locked_books' => [],
         'locked_materials' => [],
         'locked_quizzes' => [],
+        'kajian_markers' => new stdClass(),
     ];
+    if (!$row) {
+        return $default;
+    }
+    $cfg = json_decode($row['config_json'], true);
+    if (!is_array($cfg)) {
+        return $default;
+    }
+    if (!isset($cfg['kajian_markers']) || !is_array($cfg['kajian_markers']) || count($cfg['kajian_markers']) === 0) {
+        $cfg['kajian_markers'] = new stdClass();
+    }
+    return $cfg;
 }
 
 try {
@@ -209,6 +212,7 @@ switch ($action) {
             'user' => [
                 'role' => 'student',
                 'isAdmin' => false,
+                'canAdmin' => false,
                 'username' => $username,
                 'name' => $name,
                 'classCode' => $classCode,
@@ -246,6 +250,7 @@ switch ($action) {
             'user' => [
                 'role' => 'student',
                 'isAdmin' => $isAdmin,
+                'canAdmin' => $isAdmin,
                 'username' => $user['username'],
                 'name' => $user['name'],
                 'classCode' => $user['class_code'],
@@ -272,6 +277,7 @@ switch ($action) {
             $user = [
                 'role' => 'student',
                 'isAdmin' => true,
+                'canAdmin' => true,
                 'username' => $session['username'],
                 'name' => $session['name'],
                 'classCode' => $session['class_code'],
@@ -289,6 +295,7 @@ switch ($action) {
             $user = [
                 'role' => 'student',
                 'isAdmin' => true,
+                'canAdmin' => true,
                 'username' => $row['username'],
                 'name' => $row['name'],
                 'classCode' => $row['class_code'],
@@ -334,6 +341,7 @@ switch ($action) {
             'user' => [
                 'role' => 'student',
                 'isAdmin' => ((int) $session['is_admin_session']) === 1 || ((int) $session['is_admin']) === 1,
+                'canAdmin' => ((int) $session['is_admin']) === 1 || ((int) $session['is_admin_session']) === 1,
                 'username' => $session['username'],
                 'name' => $session['name'],
                 'classCode' => $session['class_code'],
@@ -402,11 +410,14 @@ switch ($action) {
             respond(403, ['ok' => false, 'error' => 'Akses ditolak. Memerlukan sesi Super Admin.']);
         }
         $body = readJsonBody();
+        $rawKajian = $body['kajian_markers'] ?? null;
+        $kajianMarkers = (is_array($rawKajian) && count($rawKajian) > 0) ? $rawKajian : new stdClass();
         $cfg = [
             'updated_at' => gmdate('Y-m-d'),
             'locked_books' => is_array($body['locked_books'] ?? null) ? array_values($body['locked_books']) : [],
             'locked_materials' => is_array($body['locked_materials'] ?? null) ? array_values($body['locked_materials']) : [],
             'locked_quizzes' => is_array($body['locked_quizzes'] ?? null) ? array_values($body['locked_quizzes']) : [],
+            'kajian_markers' => $kajianMarkers,
         ];
         $cfgJson = json_encode($cfg, JSON_UNESCAPED_UNICODE);
         $chk = $pdo->query('SELECT id FROM mudzakaroh_access_config WHERE id = 1 LIMIT 1')->fetch();

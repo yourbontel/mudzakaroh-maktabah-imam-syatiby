@@ -37,6 +37,7 @@ export function renderLibrary(): string {
       const isDl = state.downloadedBooks.has(b.book_id);
       const isDownloading = state.downloadingBookId === b.book_id;
       const locked = isBookLocked(b.book_id);
+      const bmKajian = state.kajianMarkers[b.book_id];
 
       return `
         <div class="bg-paper border border-hairline rounded-2xl p-4 space-y-2.5">
@@ -64,6 +65,22 @@ export function renderLibrary(): string {
             <p class="text-xs font-medium text-inkMuted mt-0.5 leading-snug">${escapeHtml(b.title_id)}</p>
             <p class="text-[11px] text-inkLight mt-1">${escapeHtml(b.author_id)}</p>
           </div>
+
+          ${
+            bmKajian?.planned || bmKajian?.completed
+              ? `
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-ivory border border-hairline text-[10px]">
+              <div class="flex items-center gap-2 flex-wrap min-w-0">
+                ${bmKajian.completed ? `<span class="font-semibold text-goldMuted">🏁 Batas hlm. ${bmKajian.completed.bookPage}</span>` : ''}
+                ${bmKajian.planned ? `<span class="font-semibold text-emeraldDeep">📌 Kajian hlm. ${bmKajian.planned.bookPage}</span>` : ''}
+              </div>
+              <button onclick="shareKajianWa('${b.book_id}')" class="shrink-0 px-2 py-0.5 rounded-md bg-emeraldSoft text-emeraldDeep font-semibold flex items-center gap-1">
+                <i data-lucide="share-2" class="w-3 h-3"></i><span>WA</span>
+              </button>
+            </div>
+          `
+              : ''
+          }
 
           <div class="flex items-center justify-between text-[11px] text-inkLight pt-1">
             <span>${b.stats.total_modules} Modul • ${b.stats.total_units} Unit • ${b.stats.total_pages || b.stats.total_book_pages || 0} hlm</span>

@@ -21,12 +21,32 @@ permissions:
 
 jobs:
   build-native-apk:
-    name: Build Native Android APK (${{ github.event.inputs.build_type || 'debug' }})
+    name: Build Native Android APK (${{ github.event.inputs.build_type || 'both' }})
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Deteksi rilis otomatis dari public/version.json
+        id: ver
+        run: |
+          VER=$(jq -r '.version // empty' public/version.json)
+          TAG="v${VER}"
+          SHOULD_RELEASE="false"
+          RELEASE_TAG=""
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            SHOULD_RELEASE="true"
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          elif [[ "${{ github.ref }}" == "refs/heads/main" && -n "$VER" ]]; then
+            if [ -z "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+              SHOULD_RELEASE="true"
+              RELEASE_TAG="${TAG}"
+            fi
+          fi
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Detected version=${VER}, should_release=${SHOULD_RELEASE}, release_tag=${RELEASE_TAG}"
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v5
@@ -45,19 +65,19 @@ jobs:
           chmod +x native-android/gradlew
 
       - name: Build Native Debug APK
-        if: ${{ (github.event.inputs.build_type || 'debug') == 'debug' || (github.event.inputs.build_type || 'debug') == 'both' || startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ (github.event.inputs.build_type || 'both') == 'debug' || (github.event.inputs.build_type || 'both') == 'both' || steps.ver.outputs.should_release == 'true' }}
         working-directory: native-android
         run: ./gradlew assembleDebug --no-daemon
 
       - name: Rename Debug APK
-        if: ${{ (github.event.inputs.build_type || 'debug') == 'debug' || (github.event.inputs.build_type || 'debug') == 'both' || startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ (github.event.inputs.build_type || 'both') == 'debug' || (github.event.inputs.build_type || 'both') == 'both' || steps.ver.outputs.should_release == 'true' }}
         run: |
           mkdir -p release-artifacts
           cp native-android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/mudzakaroh-syatiby-native-debug.apk
 
       - name: Decode Release Keystore (jika secrets tersedia)
         id: keystore
-        if: ${{ (github.event.inputs.build_type || 'both') == 'release' || (github.event.inputs.build_type || 'both') == 'both' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'push' }}
+        if: ${{ (github.event.inputs.build_type || 'both') == 'release' || (github.event.inputs.build_type || 'both') == 'both' || steps.ver.outputs.should_release == 'true' || github.event_name == 'push' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -67,7 +87,7 @@ jobs:
           fi
 
       - name: Build Native Release APK
-        if: ${{ ((github.event.inputs.build_type || 'both') == 'release' || (github.event.inputs.build_type || 'both') == 'both' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'push') && steps.keystore.outputs.path != '' }}
+        if: ${{ ((github.event.inputs.build_type || 'both') == 'release' || (github.event.inputs.build_type || 'both') == 'both' || steps.ver.outputs.should_release == 'true' || github.event_name == 'push') && steps.keystore.outputs.path != '' }}
         working-directory: native-android
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
@@ -86,9 +106,11 @@ jobs:
           path: release-artifacts/*.apk
           retention-days: 30
 
-      - name: Publish GitHub Release (saat push tag v*)
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Publish GitHub Release (otomatis saat versi baru di main atau push tag v*)
+        if: ${{ steps.ver.outputs.should_release == 'true' }}
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.release_tag }}
+          name: ${{ steps.ver.outputs.release_tag }}
           files: release-artifacts/*.apk
           generate_release_notes: true

@@ -139,9 +139,30 @@ export interface StudentAccount {
   classCode: string;
 }
 
+export type KajianMarkerKind = 'planned' | 'completed';
+
+export interface KajianMarkerEntry {
+  unitId: string;
+  unitNumber: number;
+  unitTitle: string;
+  unitTitleAr?: string;
+  subtopicTitle?: string;
+  bookPage: number;
+  pageIdx: number;
+  note: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface BookKajianMarkers {
+  planned?: KajianMarkerEntry;
+  completed?: KajianMarkerEntry;
+}
+
 export interface CurrentUser {
   role: 'student' | 'admin';
   isAdmin?: boolean;
+  canAdmin?: boolean;
   username: string;
   name: string;
   classCode: string;

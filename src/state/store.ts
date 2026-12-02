@@ -12,12 +12,15 @@ import {
   installOtaBundle,
   notifyNativeUpdaterReady
 } from '../services/updaterService';
+import { toArabicDigits } from '../utils/formatters';
 import type {
   BookData,
+  BookKajianMarkers,
   BookMeta,
   BookmarkItem,
   CurrentUser,
   FlaggedQuestionItem,
+  KajianMarkerKind,
   LibraryCatalog,
   ReaderFont,
   ReaderMode,
@@ -29,7 +32,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.5';
+export const APP_VERSION = '2.1.6';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 export const SUPER_ADMIN_PIN = '1443';
 
@@ -58,6 +61,7 @@ interface SavedState {
   lockedBooks?: string[];
   lockedMaterials?: string[];
   lockedQuizzes?: string[];
+  kajianMarkers?: Record<string, BookKajianMarkers>;
   currentUser?: CurrentUser | null;
   registeredStudents?: StudentAccount[];
   bookmarks?: Record<string, BookmarkItem>;
@@ -126,6 +130,10 @@ export interface AppState {
   lockedBooks: Set<string>;
   lockedMaterials: Set<string>;
   lockedQuizzes: Set<string>;
+  kajianMarkers: Record<string, BookKajianMarkers>;
+  kajianEditorKind: KajianMarkerKind | null;
+  kajianDraftNote: string;
+  copiedKajianBookId: string | null;
   copiedAccessConfig: boolean;
   currentUser: CurrentUser | null;
   registeredStudents: StudentAccount[];
@@ -198,6 +206,10 @@ export const state: AppState = {
   lockedBooks: new Set(saved?.lockedBooks || []),
   lockedMaterials: new Set(saved?.lockedMaterials || []),
   lockedQuizzes: new Set(saved?.lockedQuizzes || []),
+  kajianMarkers: saved?.kajianMarkers || {},
+  kajianEditorKind: null,
+  kajianDraftNote: '',
+  copiedKajianBookId: null,
   copiedAccessConfig: false,
   currentUser: saved?.currentUser || null,
   registeredStudents: saved?.registeredStudents || [
@@ -259,6 +271,7 @@ export function saveState(): void {
         lockedBooks: Array.from(state.lockedBooks),
         lockedMaterials: Array.from(state.lockedMaterials),
         lockedQuizzes: Array.from(state.lockedQuizzes),
+        kajianMarkers: state.kajianMarkers,
         currentUser: state.currentUser,
         registeredStudents: state.registeredStudents,
         bookmarks: state.bookmarks,
@@ -303,6 +316,9 @@ function applyAccessConfig(cfg?: CloudAccessConfig): void {
   state.lockedBooks = new Set(cfg.locked_books || []);
   state.lockedMaterials = new Set(cfg.locked_materials || []);
   state.lockedQuizzes = new Set(cfg.locked_quizzes || []);
+  if (cfg.kajian_markers && typeof cfg.kajian_markers === 'object' && !Array.isArray(cfg.kajian_markers)) {
+    state.kajianMarkers = cfg.kajian_markers;
+  }
 }
 
 function applyCloudProgress(username: string, cloud?: CloudProgressPayload): boolean {
@@ -403,6 +419,10 @@ export async function syncProgressNow(forcePull = false): Promise<void> {
   try {
     if (forcePull && !state.syncPending) {
       const remote = await syncService.getState(state.authToken);
+      if (remote.user && state.currentUser) {
+        const canAdmin = Boolean(remote.user.canAdmin || remote.user.isAdmin);
+        state.currentUser.canAdmin = canAdmin;
+      }
       applyAccessConfig(remote.accessConfig);
       applyCloudProgress(state.currentUser.username, remote.progress);
     } else {
@@ -437,7 +457,8 @@ export async function syncAccessConfigToCloud(): Promise<void> {
     updated_at: new Date().toISOString().slice(0, 10),
     locked_books: Array.from(state.lockedBooks),
     locked_materials: Array.from(state.lockedMaterials),
-    locked_quizzes: Array.from(state.lockedQuizzes)
+    locked_quizzes: Array.from(state.lockedQuizzes),
+    kajian_markers: state.kajianMarkers
   };
   try {
     await syncService.saveAccessConfig(state.authToken, cfg);
@@ -468,8 +489,9 @@ export async function loginStudentWithCloud(useDemo = false): Promise<void> {
   try {
     const res = await syncService.login(uname, pass);
     if (res.ok && res.user && res.token) {
+      const canAdmin = Boolean(res.user.canAdmin || res.user.isAdmin);
       state.authToken = res.token;
-      state.currentUser = res.user;
+      state.currentUser = { ...res.user, canAdmin };
       state.isSuperAdmin = Boolean(res.user.isAdmin);
       applyAccessConfig(res.accessConfig);
       const shouldPushLocal = applyCloudProgress(res.user.username, res.progress);
@@ -641,7 +663,7 @@ export async function loginAdminWithCloud(fromModal: boolean): Promise<void> {
     const res = await syncService.adminLogin(pin, state.authToken || undefined);
     if (res.ok && res.user && res.token) {
       state.authToken = res.token;
-      state.currentUser = { ...res.user, isAdmin: true };
+      state.currentUser = { ...res.user, isAdmin: true, canAdmin: true };
       state.isSuperAdmin = true;
       applyAccessConfig(res.accessConfig);
       applyCloudProgress(res.user.username, res.progress);
@@ -671,6 +693,7 @@ export async function loginAdminWithCloud(fromModal: boolean): Promise<void> {
     state.isSuperAdmin = true;
     if (state.currentUser) {
       state.currentUser.isAdmin = true;
+      state.currentUser.canAdmin = true;
     } else {
       const stu = state.registeredStudents[0] || {
         username: 'ahmad',
@@ -680,6 +703,7 @@ export async function loginAdminWithCloud(fromModal: boolean): Promise<void> {
       state.currentUser = {
         role: 'student',
         isAdmin: true,
+        canAdmin: true,
         username: stu.username,
         name: stu.name,
         classCode: stu.classCode
@@ -1035,3 +1059,100 @@ export async function runAppUpdate(): Promise<void> {
   }
   notifyRender();
 }
+
+export function saveKajianMarkerOnCurrentPage(kind: KajianMarkerKind, note: string): void {
+  if (!state.isSuperAdmin) return;
+  const u = curUnit();
+  if (!u) return;
+  const page = u.pages[state.currentPageIdx] || u.pages[0];
+  if (!page) return;
+  const sub = [...(u.subtopics || [])]
+    .reverse()
+    .find((s) => s.book_page <= page.book_page);
+  const existing = state.kajianMarkers[state.currentBookId] || {};
+  state.kajianMarkers = {
+    ...state.kajianMarkers,
+    [state.currentBookId]: {
+      ...existing,
+      [kind]: {
+        unitId: u.unit_id,
+        unitNumber: u.unit_number,
+        unitTitle: u.title_id,
+        unitTitleAr: u.title_ar,
+        subtopicTitle: sub?.title_id || '',
+        bookPage: page.book_page,
+        pageIdx: state.currentPageIdx,
+        note: note.trim(),
+        updatedAt: new Date().toISOString().slice(0, 10),
+        updatedBy: state.currentUser?.name || 'Super Admin'
+      }
+    }
+  };
+  state.kajianEditorKind = null;
+  state.kajianDraftNote = '';
+  saveState();
+  void syncAccessConfigToCloud();
+  notifyRender();
+}
+
+export function clearKajianMarker(bookId: string, kind: KajianMarkerKind): void {
+  if (!state.isSuperAdmin) return;
+  const existing = state.kajianMarkers[bookId];
+  if (!existing) return;
+  const nextBook = { ...existing };
+  delete nextBook[kind];
+  const nextAll = { ...state.kajianMarkers };
+  if (!nextBook.planned && !nextBook.completed) {
+    delete nextAll[bookId];
+  } else {
+    nextAll[bookId] = nextBook;
+  }
+  state.kajianMarkers = nextAll;
+  state.kajianEditorKind = null;
+  state.kajianDraftNote = '';
+  saveState();
+  void syncAccessConfigToCloud();
+  notifyRender();
+}
+
+export function buildKajianWhatsAppText(bookId: string): string {
+  const meta = state.catalog?.books.find((b) => b.book_id === bookId);
+  const markers = state.kajianMarkers[bookId];
+  const lines: string[] = [
+    '*📚 INFO KAJIAN KITAB*',
+    '_Mudzakaroh Maktabah Imam Syatiby_',
+    ''
+  ];
+  if (meta) {
+    lines.push(`📖 *Kitab:* ${meta.title_id}`);
+    if (meta.title_ar) lines.push(meta.title_ar);
+    lines.push('');
+  }
+  if (markers?.completed) {
+    const c = markers.completed;
+    lines.push('🏁 *Batas Selesai Kajian:*');
+    lines.push(`• Halaman *${c.bookPage}* (ص ${toArabicDigits(c.bookPage)})`);
+    lines.push(`• Unit ${c.unitNumber}: ${c.unitTitle}`);
+    if (c.subtopicTitle) lines.push(`• Sub-bab: ${c.subtopicTitle}`);
+    if (c.note) lines.push(`• Catatan: ${c.note}`);
+    if (c.updatedAt) lines.push(`• Tanggal: ${c.updatedAt}`);
+    lines.push('');
+  }
+  if (markers?.planned) {
+    const p = markers.planned;
+    lines.push('📌 *Akan Dibahas di Kajian:*');
+    lines.push(`• Halaman *${p.bookPage}* (ص ${toArabicDigits(p.bookPage)})`);
+    lines.push(`• Unit ${p.unitNumber}: ${p.unitTitle}`);
+    if (p.subtopicTitle) lines.push(`• Sub-bab: ${p.subtopicTitle}`);
+    if (p.note) lines.push(`• Catatan: ${p.note}`);
+    if (p.updatedAt) lines.push(`• Tanggal: ${p.updatedAt}`);
+    lines.push('');
+  }
+  if (!markers?.completed && !markers?.planned) {
+    lines.push('Belum ada halaman kajian yang ditandai untuk kitab ini.');
+    lines.push('');
+  }
+  lines.push('_Silakan buka halaman tersebut di aplikasi Mudzakaroh Maktabah Imam Syatiby._');
+  return lines.join('\n');
+}
+

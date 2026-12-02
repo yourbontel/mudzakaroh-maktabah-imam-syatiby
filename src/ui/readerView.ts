@@ -14,6 +14,10 @@ export function renderReader(): string {
   const totalPages = u.pages.length;
   const bookmarked = Boolean(state.bookmarks[bmKey(state.currentBookId, u.unit_id, page.book_page)]);
   const quizLocked = isQuizLocked(state.currentBookId, u.unit_id);
+  const bookKajian = state.kajianMarkers[state.currentBookId];
+  const isPlannedHere = Boolean(bookKajian?.planned && bookKajian.planned.unitId === u.unit_id && bookKajian.planned.bookPage === page.book_page);
+  const isCompletedHere = Boolean(bookKajian?.completed && bookKajian.completed.unitId === u.unit_id && bookKajian.completed.bookPage === page.book_page);
+  const hasAnyKajian = Boolean(bookKajian?.planned || bookKajian?.completed);
 
   const subChips = (u.subtopics || [])
     .map((sub) => {
@@ -108,6 +112,78 @@ export function renderReader(): string {
             <span>${bookmarked ? 'Ditandai' : 'Tanda Baca'}</span>
           </button>
         </div>
+        ${
+          isPlannedHere || isCompletedHere || state.isSuperAdmin
+            ? `
+          <div class="px-4 py-2 bg-ivory/40 border-b border-hairline space-y-2">
+            ${
+              isPlannedHere
+                ? `
+              <div class="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-emeraldSoft border border-emeraldDeep/25 text-[11px]">
+                <div class="min-w-0">
+                  <p class="font-bold text-emeraldDeep flex items-center gap-1"><i data-lucide="calendar" class="w-3 h-3"></i><span>Akan Dibahas di Kajian</span></p>
+                  ${bookKajian?.planned?.note ? `<p class="text-[10px] text-inkMuted mt-0.5">${escapeHtml(bookKajian.planned.note)}</p>` : ''}
+                </div>
+                <button onclick="shareKajianWa('${state.currentBookId}')" class="shrink-0 px-2 py-1 rounded-lg bg-emeraldDeep text-white text-[10px] font-semibold flex items-center gap-1">
+                  <i data-lucide="share-2" class="w-3 h-3"></i><span>WA</span>
+                </button>
+              </div>
+            `
+                : ''
+            }
+            ${
+              isCompletedHere
+                ? `
+              <div class="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-goldSoft border border-goldMuted/40 text-[11px]">
+                <div class="min-w-0">
+                  <p class="font-bold text-ink flex items-center gap-1"><i data-lucide="flag" class="w-3 h-3 text-goldMuted"></i><span>Batas Selesai Kajian</span></p>
+                  ${bookKajian?.completed?.note ? `<p class="text-[10px] text-inkMuted mt-0.5">${escapeHtml(bookKajian.completed.note)}</p>` : ''}
+                </div>
+                <button onclick="shareKajianWa('${state.currentBookId}')" class="shrink-0 px-2 py-1 rounded-lg bg-emeraldDeep text-white text-[10px] font-semibold flex items-center gap-1">
+                  <i data-lucide="share-2" class="w-3 h-3"></i><span>WA</span>
+                </button>
+              </div>
+            `
+                : ''
+            }
+            ${
+              state.isSuperAdmin
+                ? `
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button onclick="openKajianEditor('planned')" class="px-2.5 py-1 rounded-lg border text-[10px] font-semibold flex items-center gap-1 ${
+                  isPlannedHere
+                    ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                    : 'bg-paper border-hairline text-inkMuted hover:text-ink'
+                }">
+                  <i data-lucide="calendar" class="w-3 h-3"></i>
+                  <span>${isPlannedHere ? 'Edit Akan Dibahas' : 'Tandai Akan Dibahas'}</span>
+                </button>
+                <button onclick="openKajianEditor('completed')" class="px-2.5 py-1 rounded-lg border text-[10px] font-semibold flex items-center gap-1 ${
+                  isCompletedHere
+                    ? 'bg-goldMuted text-white border-goldMuted'
+                    : 'bg-paper border-hairline text-inkMuted hover:text-ink'
+                }">
+                  <i data-lucide="flag" class="w-3 h-3"></i>
+                  <span>${isCompletedHere ? 'Edit Batas Selesai' : 'Tandai Batas Selesai'}</span>
+                </button>
+                ${
+                  hasAnyKajian
+                    ? `
+                  <button onclick="shareKajianWa('${state.currentBookId}')" class="ml-auto px-2.5 py-1 rounded-lg bg-emeraldSoft border border-emeraldDeep/25 text-emeraldDeep text-[10px] font-semibold flex items-center gap-1">
+                    <i data-lucide="share-2" class="w-3 h-3"></i>
+                    <span>Share WA</span>
+                  </button>
+                `
+                    : ''
+                }
+              </div>
+            `
+                : ''
+            }
+          </div>
+        `
+            : ''
+        }
         <div class="px-5 py-5 space-y-5">
           ${
             state.readerMode !== 'id'

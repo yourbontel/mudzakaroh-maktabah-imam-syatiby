@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -250,6 +251,16 @@ private fun DynamicTopHeader(
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = "Cek Update", tint = p.accentText, modifier = Modifier.size(13.dp))
                                 Text("Update", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                            }
+                        }
+                        if (state.currentUser?.canAdmin == true && !isAdmin) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = p.bgCard,
+                                border = BorderStroke(1.dp, p.border),
+                                modifier = Modifier.clickable { vm.openAdminModal() }
+                            ) {
+                                Icon(Icons.Outlined.Shield, contentDescription = "Super Admin", tint = p.textMuted, modifier = Modifier.padding(5.dp).size(15.dp))
                             }
                         }
                         ThemeSwitcherPill(current = state.appTheme, onSelect = { vm.setTheme(it) })

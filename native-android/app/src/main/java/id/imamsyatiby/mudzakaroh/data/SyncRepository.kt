@@ -23,6 +23,63 @@ class SyncRepository {
         const val API_BASE_URL = "https://elmumtaz.web-id.id/mudzakaroh-api/index.php"
         const val REMOTE_VERSION_URL =
             "https://raw.githubusercontent.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/main/public/version.json"
+
+        fun kajianMarkersToJson(markers: Map<String, BookKajianMarkers>): JSONObject {
+            val out = JSONObject()
+            for ((bookId, bk) in markers) {
+                val bObj = JSONObject()
+                bk.planned?.let { bObj.put("planned", markerEntryToJson(it)) }
+                bk.completed?.let { bObj.put("completed", markerEntryToJson(it)) }
+                if (bObj.length() > 0) out.put(bookId, bObj)
+            }
+            return out
+        }
+
+        private fun markerEntryToJson(m: KajianMarkerEntry): JSONObject = JSONObject().apply {
+            put("unitId", m.unitId)
+            put("unitNumber", m.unitNumber)
+            put("unitTitle", m.unitTitle)
+            put("unitTitleAr", m.unitTitleAr)
+            put("subtopicTitle", m.subtopicTitle)
+            put("bookPage", m.bookPage)
+            put("pageIdx", m.pageIdx)
+            put("note", m.note)
+            put("updatedAt", m.updatedAt)
+            put("updatedBy", m.updatedBy)
+        }
+
+        fun parseKajianMarkers(obj: JSONObject?): Map<String, BookKajianMarkers> {
+            if (obj == null) return emptyMap()
+            val map = mutableMapOf<String, BookKajianMarkers>()
+            for (bookId in obj.keys()) {
+                val bObj = obj.optJSONObject(bookId) ?: continue
+                val planned = parseMarkerEntry(bObj.optJSONObject("planned"))
+                val completed = parseMarkerEntry(bObj.optJSONObject("completed"))
+                if (planned != null || completed != null) {
+                    map[bookId] = BookKajianMarkers(planned = planned, completed = completed)
+                }
+            }
+            return map
+        }
+
+        private fun parseMarkerEntry(obj: JSONObject?): KajianMarkerEntry? {
+            if (obj == null) return null
+            val unitId = obj.optString("unitId", "")
+            val bookPage = obj.optInt("bookPage", 0)
+            if (unitId.isBlank() || bookPage <= 0) return null
+            return KajianMarkerEntry(
+                unitId = unitId,
+                unitNumber = obj.optInt("unitNumber", 1),
+                unitTitle = obj.optString("unitTitle", ""),
+                unitTitleAr = obj.optString("unitTitleAr", ""),
+                subtopicTitle = obj.optString("subtopicTitle", ""),
+                bookPage = bookPage,
+                pageIdx = obj.optInt("pageIdx", 0),
+                note = obj.optString("note", ""),
+                updatedAt = obj.optString("updatedAt", ""),
+                updatedBy = obj.optString("updatedBy", "")
+            )
+        }
     }
 
     suspend fun login(username: String, password: String): CloudAuthResult = withContext(Dispatchers.IO) {
@@ -125,6 +182,7 @@ class SyncRepository {
             put("locked_books", JSONArray(cfg.lockedBooks.toList()))
             put("locked_materials", JSONArray(cfg.lockedMaterials.toList()))
             put("locked_quizzes", JSONArray(cfg.lockedQuizzes.toList()))
+            put("kajian_markers", kajianMarkersToJson(cfg.kajianMarkers))
         }
         val res = callJson("save_access_config", method = "POST", token = token, body = body)
         parseAccessConfig(res.optJSONObject("accessConfig"))
@@ -203,11 +261,14 @@ class SyncRepository {
 
     private fun parseAuthResponse(root: JSONObject, fallbackToken: String = ""): CloudAuthResult {
         val userObj = root.getJSONObject("user")
+        val isAdmin = userObj.optBoolean("isAdmin", false)
+        val canAdmin = userObj.optBoolean("canAdmin", isAdmin)
         val user = UserAccount(
             username = userObj.optString("username", ""),
             name = userObj.optString("name", "Pelajar"),
             classCode = userObj.optString("classCode", "Pelajar"),
-            isAdmin = userObj.optBoolean("isAdmin", false)
+            isAdmin = isAdmin,
+            canAdmin = canAdmin
         )
         val token = root.optString("token", fallbackToken)
         val progress = parseProgress(root.optJSONObject("progress"))
@@ -280,7 +341,8 @@ class SyncRepository {
             updatedAt = obj.optString("updated_at", ""),
             lockedBooks = (0 until lb.length()).map { lb.getString(it) }.toSet(),
             lockedMaterials = (0 until lm.length()).map { lm.getString(it) }.toSet(),
-            lockedQuizzes = (0 until lq.length()).map { lq.getString(it) }.toSet()
+            lockedQuizzes = (0 until lq.length()).map { lq.getString(it) }.toSet(),
+            kajianMarkers = parseKajianMarkers(obj.optJSONObject("kajian_markers"))
         )
     }
 }

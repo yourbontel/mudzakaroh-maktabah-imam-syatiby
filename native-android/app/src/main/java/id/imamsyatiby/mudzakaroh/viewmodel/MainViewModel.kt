@@ -1,6 +1,8 @@
 package id.imamsyatiby.mudzakaroh.viewmodel
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -12,6 +14,7 @@ import id.imamsyatiby.mudzakaroh.data.ApiException
 import id.imamsyatiby.mudzakaroh.data.BookRepository
 import id.imamsyatiby.mudzakaroh.data.SyncRepository
 import id.imamsyatiby.mudzakaroh.model.*
+import id.imamsyatiby.mudzakaroh.util.ArabicFormatter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -812,7 +815,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openAdminModal() {
         val user = _uiState.value.currentUser
-        if (user != null && !user.isAdmin) return
+        if (user != null && !user.canAdmin && !user.isAdmin) return
         _uiState.update { it.copy(showAdminModal = true, adminPinError = "") }
     }
 
@@ -855,11 +858,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             if (pin == _uiState.value.localAdminPin) {
                 _uiState.update { cur ->
-                    val user = cur.currentUser?.copy(isAdmin = true) ?: UserAccount(
+                    val user = cur.currentUser?.copy(isAdmin = true, canAdmin = true) ?: UserAccount(
                         username = "ahmad",
                         name = "Ahmad Fauzi",
                         classCode = "Halaqah Ushul-01",
-                        isAdmin = true
+                        isAdmin = true,
+                        canAdmin = true
                     )
                     cur.copy(
                         authLoading = false,
@@ -1036,6 +1040,147 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             cur.copy(accessConfig = cur.accessConfig.copy(lockedMaterials = mats, lockedQuizzes = quizzes))
         }
         pushAccessConfig()
+    }
+
+    fun saveKajianMarkerOnCurrentPage(kind: KajianMarkerKind, note: String) {
+        val st = _uiState.value
+        if (st.currentUser?.isAdmin != true) return
+        val unit = st.booksData[st.currentBookId]?.units?.get(st.currentUnitId) ?: return
+        val page = unit.pages.getOrNull(st.currentPageIdx) ?: unit.pages.firstOrNull() ?: return
+        val subtopic = unit.subtopics.lastOrNull { it.bookPage <= page.bookPage }
+        val entry = KajianMarkerEntry(
+            unitId = unit.unitId,
+            unitNumber = unit.unitNumber,
+            unitTitle = unit.titleId,
+            unitTitleAr = unit.titleAr,
+            subtopicTitle = subtopic?.titleId.orEmpty(),
+            bookPage = page.bookPage,
+            pageIdx = st.currentPageIdx,
+            note = note.trim(),
+            updatedAt = todayIso(),
+            updatedBy = st.currentUser?.name ?: "Super Admin"
+        )
+        _uiState.update { cur ->
+            val currentMap = cur.accessConfig.kajianMarkers.toMutableMap()
+            val prevBook = currentMap[cur.currentBookId] ?: BookKajianMarkers()
+            currentMap[cur.currentBookId] = when (kind) {
+                KajianMarkerKind.PLANNED -> prevBook.copy(planned = entry)
+                KajianMarkerKind.COMPLETED -> prevBook.copy(completed = entry)
+            }
+            cur.copy(accessConfig = cur.accessConfig.copy(kajianMarkers = currentMap))
+        }
+        pushAccessConfig()
+        val label = if (kind == KajianMarkerKind.PLANNED) "Akan Dibahas" else "Batas Selesai Kajian"
+        Toast.makeText(getApplication(), "Halaman ${page.bookPage} ditandai: $label", Toast.LENGTH_SHORT).show()
+    }
+
+    fun clearKajianMarker(bookId: String, kind: KajianMarkerKind) {
+        if (_uiState.value.currentUser?.isAdmin != true) return
+        _uiState.update { cur ->
+            val currentMap = cur.accessConfig.kajianMarkers.toMutableMap()
+            val prevBook = currentMap[bookId] ?: return@update cur
+            val nextBook = when (kind) {
+                KajianMarkerKind.PLANNED -> prevBook.copy(planned = null)
+                KajianMarkerKind.COMPLETED -> prevBook.copy(completed = null)
+            }
+            if (nextBook.planned == null && nextBook.completed == null) {
+                currentMap.remove(bookId)
+            } else {
+                currentMap[bookId] = nextBook
+            }
+            cur.copy(accessConfig = cur.accessConfig.copy(kajianMarkers = currentMap))
+        }
+        pushAccessConfig()
+        Toast.makeText(getApplication(), "Penanda kajian dihapus.", Toast.LENGTH_SHORT).show()
+    }
+
+    fun openKajianMarkerPage(bookId: String, kind: KajianMarkerKind) {
+        val marker = _uiState.value.accessConfig.kajianMarkers[bookId]?.let {
+            if (kind == KajianMarkerKind.PLANNED) it.planned else it.completed
+        } ?: return
+        if (isMaterialLocked(bookId, marker.unitId)) return
+        val unit = _uiState.value.booksData[bookId]?.units?.get(marker.unitId) ?: return
+        val idx = unit.pages.indexOfFirst { it.bookPage == marker.bookPage }.let {
+            if (it >= 0) it else marker.pageIdx.coerceIn(0, (unit.pages.size - 1).coerceAtLeast(0))
+        }
+        _uiState.update {
+            it.copy(
+                currentBookId = bookId,
+                currentUnitId = marker.unitId,
+                currentPageIdx = idx,
+                screen = AppScreen.READER
+            )
+        }
+        persistState()
+    }
+
+    fun buildKajianWhatsAppText(bookId: String): String {
+        val st = _uiState.value
+        val meta = st.catalog?.books?.find { it.bookId == bookId }
+        val markers = st.accessConfig.kajianMarkers[bookId]
+        val lines = mutableListOf(
+            "*📚 INFO KAJIAN KITAB*",
+            "_Mudzakaroh Maktabah Imam Syatiby_",
+            ""
+        )
+        if (meta != null) {
+            lines.add("📖 *Kitab:* ${meta.titleId}")
+            if (meta.titleAr.isNotBlank()) lines.add(meta.titleAr)
+            lines.add("")
+        }
+        markers?.completed?.let { c ->
+            lines.add("🏁 *Batas Selesai Kajian:*")
+            lines.add("• Halaman *${c.bookPage}* (ص ${ArabicFormatter.toArabicDigits(c.bookPage)})")
+            lines.add("• Unit ${c.unitNumber}: ${c.unitTitle}")
+            if (c.subtopicTitle.isNotBlank()) lines.add("• Sub-bab: ${c.subtopicTitle}")
+            if (c.note.isNotBlank()) lines.add("• Catatan: ${c.note}")
+            if (c.updatedAt.isNotBlank()) lines.add("• Tanggal: ${c.updatedAt}")
+            lines.add("")
+        }
+        markers?.planned?.let { p ->
+            lines.add("📌 *Akan Dibahas di Kajian:*")
+            lines.add("• Halaman *${p.bookPage}* (ص ${ArabicFormatter.toArabicDigits(p.bookPage)})")
+            lines.add("• Unit ${p.unitNumber}: ${p.unitTitle}")
+            if (p.subtopicTitle.isNotBlank()) lines.add("• Sub-bab: ${p.subtopicTitle}")
+            if (p.note.isNotBlank()) lines.add("• Catatan: ${p.note}")
+            if (p.updatedAt.isNotBlank()) lines.add("• Tanggal: ${p.updatedAt}")
+            lines.add("")
+        }
+        if (markers?.completed == null && markers?.planned == null) {
+            lines.add("Belum ada halaman kajian yang ditandai untuk kitab ini.")
+            lines.add("")
+        }
+        lines.add("_Silakan buka halaman tersebut di aplikasi Mudzakaroh Maktabah Imam Syatiby._")
+        return lines.joinToString("\n")
+    }
+
+    fun shareKajianToWhatsApp(bookId: String) {
+        val text = buildKajianWhatsAppText(bookId)
+        val appCtx = getApplication<Application>()
+        val waUri = Uri.parse("https://wa.me/?text=${Uri.encode(text)}")
+        val waIntent = Intent(Intent.ACTION_VIEW, waUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            appCtx.startActivity(waIntent)
+        } catch (_: Exception) {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(sendIntent, "Bagikan Info Kajian").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appCtx.startActivity(chooser)
+        }
+    }
+
+    fun copyKajianSummary(bookId: String) {
+        val text = buildKajianWhatsAppText(bookId)
+        val appCtx = getApplication<Application>()
+        val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Info Kajian", text))
+        Toast.makeText(appCtx, "Teks info kajian disalin!", Toast.LENGTH_SHORT).show()
     }
 
     private fun pushAccessConfig() {
@@ -1264,7 +1409,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             cur.copy(
                 authLoading = false,
                 authToken = res.token,
-                currentUser = res.user.copy(isAdmin = forceAdmin || res.user.isAdmin),
+                currentUser = res.user.copy(
+                    isAdmin = forceAdmin || res.user.isAdmin,
+                    canAdmin = forceAdmin || res.user.canAdmin || res.user.isAdmin
+                ),
                 lastSyncedUsername = res.user.username,
                 accessConfig = res.accessConfig,
                 completedUnits = mergedCompleted,
@@ -1323,6 +1471,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     put("name", u.name)
                     put("classCode", u.classCode)
                     put("isAdmin", u.isAdmin)
+                    put("canAdmin", u.canAdmin)
                 })
             }
 
@@ -1369,6 +1518,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 put("lockedBooks", JSONArray(st.accessConfig.lockedBooks.toList()))
                 put("lockedMaterials", JSONArray(st.accessConfig.lockedMaterials.toList()))
                 put("lockedQuizzes", JSONArray(st.accessConfig.lockedQuizzes.toList()))
+                put("kajianMarkers", SyncRepository.kajianMarkersToJson(st.accessConfig.kajianMarkers))
             })
 
             val stuArr = JSONArray()
@@ -1391,11 +1541,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val root = JSONObject(raw)
             val userObj = root.optJSONObject("currentUser")
             val user = userObj?.let {
+                val isAdmin = it.optBoolean("isAdmin", false)
                 UserAccount(
                     username = it.optString("username", ""),
                     name = it.optString("name", "Pelajar"),
                     classCode = it.optString("classCode", "Pelajar"),
-                    isAdmin = it.optBoolean("isAdmin", false)
+                    isAdmin = isAdmin,
+                    canAdmin = it.optBoolean("canAdmin", isAdmin)
                 )
             }
 
@@ -1450,7 +1602,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val access = AccessConfig(
                 lockedBooks = (0 until lb.length()).map { lb.getString(it) }.toSet(),
                 lockedMaterials = (0 until lm.length()).map { lm.getString(it) }.toSet(),
-                lockedQuizzes = (0 until lq.length()).map { lq.getString(it) }.toSet()
+                lockedQuizzes = (0 until lq.length()).map { lq.getString(it) }.toSet(),
+                kajianMarkers = SyncRepository.parseKajianMarkers(acObj.optJSONObject("kajianMarkers"))
             )
 
             val stuArr = root.optJSONArray("registeredStudents")

@@ -5,6 +5,8 @@ import {
   Bookmark,
   BookOpen,
   BookOpenCheck,
+  Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -13,6 +15,7 @@ import {
   Circle,
   ClipboardCheck,
   CloudDownload,
+  Copy,
   createIcons,
   Download,
   Flag,
@@ -23,6 +26,7 @@ import {
   LogIn,
   RefreshCw,
   Search,
+  Share2,
   Shield,
   ShieldCheck,
   Signal,
@@ -39,6 +43,8 @@ const APP_ICONS = {
   Bookmark,
   BookOpen,
   BookOpenCheck,
+  Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -47,6 +53,7 @@ const APP_ICONS = {
   Circle,
   ClipboardCheck,
   CloudDownload,
+  Copy,
   Download,
   Flag,
   GraduationCap,
@@ -56,6 +63,7 @@ const APP_ICONS = {
   LogIn,
   RefreshCw,
   Search,
+  Share2,
   Shield,
   ShieldCheck,
   Signal,
@@ -95,6 +103,11 @@ export function renderHeader(): void {
         <div class="flex items-center justify-between gap-2">
           <p class="text-[10px] uppercase tracking-wider font-bold text-goldMuted">Perpustakaan Digital</p>
           <div class="flex items-center gap-1.5">
+            ${
+              state.currentUser?.canAdmin && !state.isSuperAdmin
+                ? `<button onclick="openAdminModal()" title="Masuk Super Admin" class="p-1 rounded-full bg-paper border border-hairline text-inkMuted hover:text-goldMuted"><i data-lucide="shield" class="w-3.5 h-3.5"></i></button>`
+                : ''
+            }
             ${themeSwitcherHtml()}
           </div>
         </div>
@@ -248,6 +261,45 @@ export function updateBottomNav(): void {
 export function renderAdminModal(): void {
   const host = document.getElementById('adminModalHost');
   if (!host) return;
+  if (state.kajianEditorKind && state.isSuperAdmin) {
+    const kind = state.kajianEditorKind;
+    const isPlanned = kind === 'planned';
+    const u = curUnit();
+    const page = u?.pages[state.currentPageIdx] || u?.pages[0];
+    const existing = state.kajianMarkers[state.currentBookId]?.[kind];
+    const samePage = Boolean(existing && u && page && existing.unitId === u.unit_id && existing.bookPage === page.book_page);
+    host.innerHTML = `
+      <div class="absolute inset-0 bg-black/50 z-30 flex items-center justify-center p-5">
+        <div class="w-full max-w-[340px] bg-paper border border-hairline rounded-2xl p-4 space-y-3 shadow-xl">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i data-lucide="${isPlanned ? 'calendar' : 'flag'}" class="w-4 h-4 ${isPlanned ? 'text-emeraldDeep' : 'text-goldMuted'}"></i>
+              <h3 class="text-sm font-bold text-ink">${isPlanned ? 'Tandai Akan Dibahas (Kajian)' : 'Tandai Batas Selesai Kajian'}</h3>
+            </div>
+            <button onclick="closeKajianEditor()" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <p class="text-xs text-inkMuted leading-relaxed">
+            Halaman Kitab <strong>${page?.book_page ?? '-'}</strong> • Unit ${u?.unit_number ?? '-'}: ${escapeHtml(u?.title_id || '')}
+          </p>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Catatan Kajian (Opsional)</label>
+            <input type="text" value="${escapeHtml(state.kajianDraftNote)}" oninput="setKajianDraftNote(this.value)" onkeydown="if(event.key==='Enter')saveKajianMarker()" placeholder="${
+              isPlanned ? 'Contoh: Kajian Ahad pagi, bab qiyas...' : 'Contoh: Selesai sampai pembahasan ke-3...'
+            }" class="w-full px-3 py-2 rounded-xl border border-hairline text-xs focus:outline-none focus:border-emeraldDeep" />
+          </div>
+          <div class="flex gap-2 pt-1">
+            ${
+              samePage
+                ? `<button onclick="removeKajianMarker('${kind}')" class="px-3 py-2 rounded-xl border border-[#B91C1C]/35 text-[11px] font-semibold text-[#B91C1C]">Hapus</button>`
+                : `<button onclick="closeKajianEditor()" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>`
+            }
+            <button onclick="saveKajianMarker()" class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Simpan Penanda</button>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
   if (!state.showAdminModal) {
     host.innerHTML = '';
     return;
@@ -262,7 +314,7 @@ export function renderAdminModal(): void {
           </div>
           <button onclick="closeAdminModal()" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
-        <p class="text-xs text-inkMuted leading-relaxed">Akun Super Admin dapat mengunci atau membuka akses kitab, materi pelajaran, serta soal latihan bagi santri.</p>
+        <p class="text-xs text-inkMuted leading-relaxed">Akun Super Admin dapat mengunci/membuka akses kitab serta menandai halaman kajian majelis.</p>
         <div>
           <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">PIN Super Admin (Demo: 1443)</label>
           <input type="password" inputmode="numeric" value="${escapeHtml(state.adminPinInput)}" oninput="updateAdminPinInput(this.value)" onkeydown="if(event.key==='Enter')submitAdminLogin()" placeholder="Masukkan PIN 1443..." class="w-full px-3 py-2 rounded-xl border border-hairline text-sm tracking-widest focus:outline-none" />

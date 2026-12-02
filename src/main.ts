@@ -2,7 +2,9 @@ import './styles/app.css';
 import { Capacitor } from '@capacitor/core';
 import {
   bmKey,
+  buildKajianWhatsAppText,
   checkAppUpdate,
+  clearKajianMarker,
   curBookMeta,
   curUnit,
   ensureBookReadyAndOpen,
@@ -19,6 +21,7 @@ import {
   registerStudentWithCloud,
   removeOfflineBook,
   runAppUpdate,
+  saveKajianMarkerOnCurrentPage,
   saveState,
   scheduleCloudSync,
   state,
@@ -27,7 +30,7 @@ import {
   syncProgressNow,
   uKey
 } from './state/store';
-import type { ReaderFont, ReaderMode, ReaderTheme, ScreenName } from './types/library';
+import type { KajianMarkerKind, ReaderFont, ReaderMode, ReaderTheme, ScreenName } from './types/library';
 import { renderApp, renderMainAndIcons } from './ui/layout';
 
 if (Capacitor.isNativePlatform()) {
@@ -316,7 +319,7 @@ function copyFlaggedReport(): void {
 }
 
 function openAdminModal(): void {
-  if (state.currentUser && !state.isSuperAdmin) return;
+  if (state.currentUser && !state.currentUser.canAdmin && !state.isSuperAdmin) return;
   state.showAdminModal = true;
   state.adminPinInput = '';
   state.adminPinError = '';
@@ -344,6 +347,7 @@ function logoutSuperAdmin(): void {
     if (state.currentUser.role === 'admin') {
       state.currentUser = {
         role: 'student',
+        canAdmin: true,
         username: 'ahmad',
         name: 'Ahmad Fauzi',
         classCode: 'Halaqah Ushul-01'
@@ -352,6 +356,63 @@ function logoutSuperAdmin(): void {
   }
   saveState();
   notifyRender();
+}
+
+function openKajianEditor(kind: KajianMarkerKind): void {
+  if (!state.isSuperAdmin) return;
+  const u = curUnit();
+  const page = u?.pages[state.currentPageIdx] || u?.pages[0];
+  const existing = state.kajianMarkers[state.currentBookId]?.[kind];
+  const isSamePage = Boolean(existing && u && page && existing.unitId === u.unit_id && existing.bookPage === page.book_page);
+  state.kajianEditorKind = kind;
+  state.kajianDraftNote = isSamePage ? existing?.note || '' : '';
+  notifyRender();
+}
+
+function closeKajianEditor(): void {
+  state.kajianEditorKind = null;
+  state.kajianDraftNote = '';
+  notifyRender();
+}
+
+function setKajianDraftNote(val: string): void {
+  state.kajianDraftNote = val;
+}
+
+function saveKajianMarker(): void {
+  if (!state.kajianEditorKind) return;
+  saveKajianMarkerOnCurrentPage(state.kajianEditorKind, state.kajianDraftNote);
+}
+
+function removeKajianMarker(kind: KajianMarkerKind): void {
+  clearKajianMarker(state.currentBookId, kind);
+}
+
+function openKajianMarkerPage(bookId: string, kind: KajianMarkerKind): void {
+  const m = state.kajianMarkers[bookId]?.[kind];
+  if (!m) return;
+  const u = state.booksData[bookId]?.units[m.unitId];
+  const pIdx = u ? u.pages.findIndex((p) => p.book_page === m.bookPage) : -1;
+  void ensureBookReadyAndOpen(bookId, 'reader', m.unitId, pIdx >= 0 ? pIdx : m.pageIdx);
+}
+
+function shareKajianWa(bookId: string): void {
+  const text = buildKajianWhatsAppText(bookId);
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
+}
+
+function copyKajianSummary(bookId: string): void {
+  const text = buildKajianWhatsAppText(bookId);
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {});
+  }
+  state.copiedKajianBookId = bookId;
+  notifyRender();
+  setTimeout(() => {
+    state.copiedKajianBookId = null;
+    notifyRender();
+  }, 2000);
 }
 
 function toggleBookLock(bookId: string): void {
@@ -411,7 +472,8 @@ function copyAccessConfig(): void {
     updated_at: new Date().toISOString().slice(0, 10),
     locked_books: Array.from(state.lockedBooks),
     locked_materials: Array.from(state.lockedMaterials),
-    locked_quizzes: Array.from(state.lockedQuizzes)
+    locked_quizzes: Array.from(state.lockedQuizzes),
+    kajian_markers: state.kajianMarkers
   };
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(JSON.stringify(cfg, null, 2)).catch(() => {});
@@ -535,6 +597,14 @@ Object.assign(window, {
   updateAdminPinInput,
   submitAdminLogin,
   logoutSuperAdmin,
+  openKajianEditor,
+  closeKajianEditor,
+  setKajianDraftNote,
+  saveKajianMarker,
+  removeKajianMarker,
+  openKajianMarkerPage,
+  shareKajianWa,
+  copyKajianSummary,
   toggleBookLock,
   toggleMaterialLock,
   toggleQuizLock,

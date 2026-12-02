@@ -1,4 +1,4 @@
-import type { BookmarkItem, CurrentUser, FlaggedQuestionItem } from '../types/library';
+import type { BookKajianMarkers, BookmarkItem, CurrentUser, FlaggedQuestionItem } from '../types/library';
 
 export const DEFAULT_API_BASE_URL = 'https://elmumtaz.web-id.id/mudzakaroh-api/index.php';
 
@@ -16,6 +16,7 @@ export interface CloudAccessConfig {
   locked_books: string[];
   locked_materials: string[];
   locked_quizzes: string[];
+  kajian_markers?: Record<string, BookKajianMarkers>;
 }
 
 export interface AuthResponse {

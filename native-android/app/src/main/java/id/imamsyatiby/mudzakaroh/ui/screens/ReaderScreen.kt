@@ -16,11 +16,13 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.imamsyatiby.mudzakaroh.model.ArabicFontChoice
+import id.imamsyatiby.mudzakaroh.model.KajianMarkerKind
 import id.imamsyatiby.mudzakaroh.model.ReaderMode
 import id.imamsyatiby.mudzakaroh.ui.components.EditorialCard
 import id.imamsyatiby.mudzakaroh.ui.components.ThemeSwitcherPill
@@ -66,6 +69,13 @@ fun ReaderScreen(
 
     val bookmarked = state.bookmarks.containsKey(vm.bmKey(state.currentBookId, unit.unitId, page.bookPage))
     val quizLocked = vm.isQuizLocked(state.currentBookId, unit.unitId)
+    val isAdmin = state.currentUser?.isAdmin == true
+    val bookKajian = state.accessConfig.kajianMarkers[state.currentBookId]
+    val isPlannedHere = bookKajian?.planned?.let { it.unitId == unit.unitId && it.bookPage == page.bookPage } == true
+    val isCompletedHere = bookKajian?.completed?.let { it.unitId == unit.unitId && it.bookPage == page.bookPage } == true
+    val hasAnyKajian = bookKajian?.planned != null || bookKajian?.completed != null
+    var editingKajianKind by remember { mutableStateOf<KajianMarkerKind?>(null) }
+    var draftKajianNote by remember { mutableStateOf("") }
     val arabicFont = ArabicFonts.resolve(state.arabicFont)
     val parsedArabic = ArabicFormatter.parseArabicPage(page.textAr, state.showHarakat)
     val parsedIndo = ArabicFormatter.parseIndonesianPage(page.textId)
@@ -277,6 +287,167 @@ fun ReaderScreen(
                 }
                 HorizontalDivider(color = p.border)
 
+                if (isPlannedHere || isCompletedHere || isAdmin) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(p.bgSubtle.copy(alpha = 0.5f))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isPlannedHere && bookKajian?.planned != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(p.accentSoft)
+                                    .border(1.dp, p.accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.Event, contentDescription = null, tint = p.accentText, modifier = Modifier.size(14.dp))
+                                        Text("Akan Dibahas di Kajian", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                                    }
+                                    if (bookKajian.planned.note.isNotBlank()) {
+                                        Text(bookKajian.planned.note, fontSize = 11.sp, color = p.textMuted)
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = p.accent,
+                                    modifier = Modifier.clickable { vm.shareKajianToWhatsApp(state.currentBookId) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Share, contentDescription = "Share WA", tint = Color.White, modifier = Modifier.size(13.dp))
+                                        Text("WA", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isCompletedHere && bookKajian?.completed != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(p.goldSoft)
+                                    .border(1.dp, p.gold.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.Flag, contentDescription = null, tint = p.gold, modifier = Modifier.size(14.dp))
+                                        Text("Batas Selesai Kajian", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                                    }
+                                    if (bookKajian.completed.note.isNotBlank()) {
+                                        Text(bookKajian.completed.note, fontSize = 11.sp, color = p.textMuted)
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = p.accent,
+                                    modifier = Modifier.clickable { vm.shareKajianToWhatsApp(state.currentBookId) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Share, contentDescription = "Share WA", tint = Color.White, modifier = Modifier.size(13.dp))
+                                        Text("WA", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isAdmin) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isPlannedHere) p.accent else p.bgCard,
+                                    border = BorderStroke(1.dp, if (isPlannedHere) p.accent else p.border),
+                                    modifier = Modifier.clickable {
+                                        draftKajianNote = if (isPlannedHere) bookKajian?.planned?.note.orEmpty() else ""
+                                        editingKajianKind = KajianMarkerKind.PLANNED
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Event, contentDescription = null, tint = if (isPlannedHere) Color.White else p.accentText, modifier = Modifier.size(13.dp))
+                                        Text(
+                                            if (isPlannedHere) "Edit Akan Dibahas" else "Tandai Akan Dibahas",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isPlannedHere) Color.White else p.textMain
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isCompletedHere) p.gold else p.bgCard,
+                                    border = BorderStroke(1.dp, if (isCompletedHere) p.gold else p.border),
+                                    modifier = Modifier.clickable {
+                                        draftKajianNote = if (isCompletedHere) bookKajian?.completed?.note.orEmpty() else ""
+                                        editingKajianKind = KajianMarkerKind.COMPLETED
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Flag, contentDescription = null, tint = if (isCompletedHere) Color.White else p.gold, modifier = Modifier.size(13.dp))
+                                        Text(
+                                            if (isCompletedHere) "Edit Batas Selesai" else "Tandai Batas Selesai",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isCompletedHere) Color.White else p.textMain
+                                        )
+                                    }
+                                }
+
+                                if (hasAnyKajian) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = p.accentSoft,
+                                        border = BorderStroke(1.dp, p.accent.copy(alpha = 0.25f)),
+                                        modifier = Modifier.clickable { vm.shareKajianToWhatsApp(state.currentBookId) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Share, contentDescription = null, tint = p.accentText, modifier = Modifier.size(13.dp))
+                                            Text("Share WA", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = p.border)
+                }
+
                 SelectionContainer {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -416,5 +587,70 @@ fun ReaderScreen(
                 color = if (quizLocked) p.textLight else Color.White
             )
         }
+    }
+
+    editingKajianKind?.let { kind ->
+        val isPlanned = kind == KajianMarkerKind.PLANNED
+        val samePage = if (isPlanned) isPlannedHere else isCompletedHere
+        AlertDialog(
+            onDismissRequest = { editingKajianKind = null },
+            containerColor = p.bgCard,
+            title = {
+                Text(
+                    if (isPlanned) "Tandai Akan Dibahas (Kajian)" else "Tandai Batas Selesai Kajian",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textMain
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Halaman Kitab ${page.bookPage} • Unit ${unit.unitNumber}: ${unit.titleId}",
+                        fontSize = 12.sp,
+                        color = p.textMuted
+                    )
+                    OutlinedTextField(
+                        value = draftKajianNote,
+                        onValueChange = { draftKajianNote = it },
+                        label = { Text("Catatan Kajian (Opsional)", fontSize = 12.sp) },
+                        placeholder = {
+                            Text(
+                                if (isPlanned) "Contoh: Kajian pekan depan..." else "Contoh: Selesai sampai pembahasan dalil ke-3...",
+                                fontSize = 12.sp
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.saveKajianMarkerOnCurrentPage(kind, draftKajianNote)
+                        editingKajianKind = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent)
+                ) {
+                    Text("Simpan", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (samePage) {
+                        TextButton(onClick = {
+                            vm.clearKajianMarker(state.currentBookId, kind)
+                            editingKajianKind = null
+                        }) {
+                            Text("Hapus", color = p.errorText, fontSize = 12.sp)
+                        }
+                    }
+                    TextButton(onClick = { editingKajianKind = null }) {
+                        Text("Batal", color = p.textMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+        )
     }
 }

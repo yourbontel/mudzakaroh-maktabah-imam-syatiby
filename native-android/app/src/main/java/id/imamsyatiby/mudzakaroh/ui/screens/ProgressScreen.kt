@@ -77,9 +77,13 @@ fun ProgressScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            if (state.currentUser?.isAdmin == true) Icons.Rounded.VerifiedUser else Icons.Rounded.School,
+                            when {
+                                state.currentUser?.isAdmin == true -> Icons.Rounded.VerifiedUser
+                                state.currentUser?.canAdmin == true -> Icons.Rounded.Shield
+                                else -> Icons.Rounded.School
+                            },
                             contentDescription = null,
-                            tint = if (state.currentUser?.isAdmin == true) p.gold else p.accentText,
+                            tint = if (state.currentUser?.isAdmin == true || state.currentUser?.canAdmin == true) p.gold else p.accentText,
                             modifier = Modifier.size(18.dp)
                         )
                         Column {
@@ -112,6 +116,15 @@ fun ProgressScreen(
                                 modifier = Modifier.height(30.dp)
                             ) {
                                 Text("Mode Santri", fontSize = 11.sp, color = p.textMain)
+                            }
+                        } else if (state.currentUser?.canAdmin == true) {
+                            Button(
+                                onClick = { vm.openAdminModal() },
+                                colors = ButtonDefaults.buttonColors(containerColor = p.accent),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Super Admin", fontSize = 11.sp, color = Color.White)
                             }
                         }
                         OutlinedButton(

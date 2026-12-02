@@ -17,6 +17,8 @@ export function renderToc(): string {
   const bs = getBookStats(state.currentBookId);
   const pct = Math.round((bs.completed / Math.max(1, bs.totalUnits)) * 100);
   const q = state.tocSearch.trim().toLowerCase();
+  const bookKajian = state.kajianMarkers[state.currentBookId];
+  const isCopied = state.copiedKajianBookId === state.currentBookId;
 
   let modulesHtml = '';
   bd.toc.modules.forEach((mod) => {
@@ -42,6 +44,8 @@ export function renderToc(): string {
             const matLocked = isMaterialLocked(state.currentBookId, u.unit_id);
             const quizLocked = isQuizLocked(state.currentBookId, u.unit_id);
             const k = uKey(state.currentBookId, u.unit_id);
+            const hasPlanned = bookKajian?.planned?.unitId === u.unit_id;
+            const hasCompleted = bookKajian?.completed?.unitId === u.unit_id;
             return `
             <div class="p-3.5 bg-paper">
               <div class="flex items-start justify-between gap-2">
@@ -51,11 +55,23 @@ export function renderToc(): string {
                   }">${done ? '✓' : u.unit_number}</span>
                   <span class="text-[11px] font-medium text-inkLight">hlm. ${u.book_page_start}–${u.book_page_end} • ${u.page_count} hlm</span>
                 </div>
-                ${
-                  qStats.answered > 0
-                    ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-goldSoft text-goldMuted">Kuis ${qStats.correct}/${qStats.total}</span>`
-                    : ''
-                }
+                <div class="flex items-center gap-1 flex-wrap justify-end">
+                  ${
+                    hasPlanned
+                      ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emeraldSoft text-emeraldDeep">Kajian hlm. ${bookKajian?.planned?.bookPage}</span>`
+                      : ''
+                  }
+                  ${
+                    hasCompleted
+                      ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-goldSoft text-goldMuted">Selesai hlm. ${bookKajian?.completed?.bookPage}</span>`
+                      : ''
+                  }
+                  ${
+                    qStats.answered > 0
+                      ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-goldSoft text-goldMuted">Kuis ${qStats.correct}/${qStats.total}</span>`
+                      : ''
+                  }
+                </div>
               </div>
               <p class="font-arabic text-[15px] font-semibold text-ink mt-1.5 leading-relaxed" dir="rtl">${escapeHtml(u.title_ar)}</p>
               <p class="text-xs text-inkMuted mt-0.5 leading-snug">${escapeHtml(u.title_id)}</p>
@@ -140,6 +156,58 @@ export function renderToc(): string {
     `;
   });
 
+  const kajianCardHtml =
+    bookKajian?.planned || bookKajian?.completed
+      ? `
+      <div class="bg-paper border border-hairline rounded-2xl p-3.5 mb-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-emeraldDeep flex items-center gap-1.5">
+            <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+            <span>Penanda Kajian Kitab</span>
+          </span>
+          <div class="flex items-center gap-1.5">
+            <button onclick="copyKajianSummary('${state.currentBookId}')" class="px-2 py-1 rounded-lg bg-ivory border border-hairline text-[10px] font-semibold text-ink flex items-center gap-1">
+              <i data-lucide="${isCopied ? 'check' : 'copy'}" class="w-3 h-3 ${isCopied ? 'text-emeraldDeep' : 'text-inkMuted'}"></i>
+              <span>${isCopied ? 'Tersalin' : 'Salin'}</span>
+            </button>
+            <button onclick="shareKajianWa('${state.currentBookId}')" class="px-2.5 py-1 rounded-lg bg-emeraldDeep text-white text-[10px] font-semibold flex items-center gap-1">
+              <i data-lucide="share-2" class="w-3 h-3"></i>
+              <span>Share WA</span>
+            </button>
+          </div>
+        </div>
+        ${
+          bookKajian.completed
+            ? `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-goldSoft border border-goldMuted/35">
+            <div class="min-w-0">
+              <p class="text-[11px] font-bold text-ink">🏁 Batas Selesai Kajian • hlm. ${bookKajian.completed.bookPage}</p>
+              <p class="text-[10px] text-inkMuted truncate">Unit ${bookKajian.completed.unitNumber}: ${escapeHtml(bookKajian.completed.unitTitle)}</p>
+              ${bookKajian.completed.note ? `<p class="text-[10px] text-inkLight mt-0.5">${escapeHtml(bookKajian.completed.note)}</p>` : ''}
+            </div>
+            <button onclick="openKajianMarkerPage('${state.currentBookId}', 'completed')" class="shrink-0 px-2.5 py-1 rounded-lg bg-paper border border-hairline text-[10px] font-semibold text-ink">Buka</button>
+          </div>
+        `
+            : ''
+        }
+        ${
+          bookKajian.planned
+            ? `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emeraldSoft border border-emeraldDeep/25">
+            <div class="min-w-0">
+              <p class="text-[11px] font-bold text-emeraldDeep">📌 Akan Dibahas • hlm. ${bookKajian.planned.bookPage}</p>
+              <p class="text-[10px] text-inkMuted truncate">Unit ${bookKajian.planned.unitNumber}: ${escapeHtml(bookKajian.planned.unitTitle)}</p>
+              ${bookKajian.planned.note ? `<p class="text-[10px] text-inkLight mt-0.5">${escapeHtml(bookKajian.planned.note)}</p>` : ''}
+            </div>
+            <button onclick="openKajianMarkerPage('${state.currentBookId}', 'planned')" class="shrink-0 px-2.5 py-1 rounded-lg bg-emeraldDeep text-white text-[10px] font-semibold">Buka</button>
+          </div>
+        `
+            : ''
+        }
+      </div>
+    `
+      : '';
+
   return `
     <div class="p-4">
       <div class="bg-paper border border-hairline rounded-2xl p-3.5 mb-3">
@@ -155,6 +223,8 @@ export function renderToc(): string {
           <span>Latihan: ${bs.correct}/${bs.totalEx} Benar</span>
         </div>
       </div>
+
+      ${kajianCardHtml}
 
       <div class="relative mb-3.5">
         <i data-lucide="search" class="w-4 h-4 text-inkLight absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>

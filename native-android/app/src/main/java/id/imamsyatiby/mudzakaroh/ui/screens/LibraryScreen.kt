@@ -207,6 +207,7 @@ fun LibraryScreen(
                 val isDownloading = state.downloadingBookId == b.bookId
                 val locked = vm.isBookLocked(b.bookId)
                 val isAdminLocked = state.accessConfig.lockedBooks.contains(b.bookId)
+                val bmKajian = state.accessConfig.kajianMarkers[b.bookId]
 
                 EditorialCard(borderColor = if (hasDataUpdate) p.gold.copy(alpha = 0.55f) else p.border) {
                     Row(
@@ -262,6 +263,47 @@ fun LibraryScreen(
                     Text(b.titleId, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textMuted)
                     Spacer(Modifier.height(2.dp))
                     Text(b.authorId, fontSize = 11.sp, color = p.textLight)
+
+                    if (bmKajian?.planned != null || bmKajian?.completed != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.bgApp)
+                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                bmKajian.completed?.let {
+                                    Text("🏁 Batas hlm. ${it.bookPage}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                                }
+                                bmKajian.planned?.let {
+                                    Text("📌 Kajian hlm. ${it.bookPage}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = p.accentSoft,
+                                modifier = Modifier.clickable { vm.shareKajianToWhatsApp(b.bookId) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = "Share WA", tint = p.accentText, modifier = Modifier.size(11.dp))
+                                    Text("WA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                                }
+                            }
+                        }
+                    }
 
                     Spacer(Modifier.height(10.dp))
 
