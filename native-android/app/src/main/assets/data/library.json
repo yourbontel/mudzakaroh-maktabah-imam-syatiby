@@ -24,6 +24,7 @@
       },
       "package": {
         "filename": "ushul_fiqh_app_data_v2.2.zip",
+        "data_version": "2.2",
         "size_kb": 802,
         "url": "./data/ushul_fiqh_app_data_v2.2.zip",
         "drive_file_id": "1SUHoZxZdCfs3hvwciL9bydlPL7ETlHmx",
@@ -49,6 +50,7 @@
       },
       "package": {
         "filename": "taqrib_dar_taarudh_app_data_v2.1.zip",
+        "data_version": "2.1",
         "size_kb": 239,
         "url": "./data/taqrib_dar_taarudh_app_data_v2.1.zip",
         "drive_file_id": "1PagRT6YKYNNJEPPdXbxmYQepzAC16W99",

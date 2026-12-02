@@ -203,11 +203,12 @@ fun LibraryScreen(
             items(filteredBooks, key = { it.bookId }) { b ->
                 val bs = vm.getBookStats(b.bookId)
                 val isDl = state.downloadedBooks.contains(b.bookId)
+                val hasDataUpdate = vm.hasBookDataUpdate(b)
                 val isDownloading = state.downloadingBookId == b.bookId
                 val locked = vm.isBookLocked(b.bookId)
                 val isAdminLocked = state.accessConfig.lockedBooks.contains(b.bookId)
 
-                EditorialCard {
+                EditorialCard(borderColor = if (hasDataUpdate) p.gold.copy(alpha = 0.55f) else p.border) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -223,16 +224,24 @@ fun LibraryScreen(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(
-                                if (isDl) Icons.Rounded.CheckCircle else Icons.Rounded.CloudDownload,
+                                when {
+                                    hasDataUpdate -> Icons.Rounded.Update
+                                    isDl -> Icons.Rounded.CheckCircle
+                                    else -> Icons.Rounded.CloudDownload
+                                },
                                 contentDescription = null,
-                                tint = if (isDl) p.accentText else p.gold,
+                                tint = if (isDl && !hasDataUpdate) p.accentText else p.gold,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = if (isDl) "Tersimpan Offline (${b.pkg.sizeKb} KB)" else "On-Demand • ${b.pkg.sizeKb} KB",
+                                text = when {
+                                    hasDataUpdate -> "Update Data • ${b.pkg.sizeKb} KB"
+                                    isDl -> "Tersimpan Offline (${b.pkg.sizeKb} KB)"
+                                    else -> "On-Demand • ${b.pkg.sizeKb} KB"
+                                },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isDl) p.accentText else p.gold
+                                color = if (isDl && !hasDataUpdate) p.accentText else p.gold
                             )
                         }
                     }
@@ -319,6 +328,21 @@ fun LibraryScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text("Unduh Offline (${b.pkg.sizeKb} KB)", fontSize = 12.sp, color = p.textMain, fontWeight = FontWeight.SemiBold)
                                 }
+                            }
+                        }
+
+                        if (hasDataUpdate && !locked && !isDownloading) {
+                            OutlinedButton(
+                                onClick = { vm.updateBookData(b.bookId) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(containerColor = p.goldSoft),
+                                border = BorderStroke(1.dp, p.gold),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(44.dp)
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = p.textMain, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Update", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.textMain)
                             }
                         }
 

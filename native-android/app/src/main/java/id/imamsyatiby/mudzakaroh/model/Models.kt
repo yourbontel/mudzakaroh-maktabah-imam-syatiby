@@ -46,9 +46,18 @@ enum class UpdateStatus {
 data class BookPackageMeta(
     val filename: String,
     val sizeKb: Int,
+    val dataVersion: String = "",
     val url: String = "",
     val downloadUrl: String = ""
 )
+
+data class InstalledBookMeta(
+    val filename: String = "",
+    val sizeKb: Int = 0,
+    val dataVersion: String = ""
+) {
+    fun signature(): String = "$filename|$dataVersion|$sizeKb"
+}
 
 data class BookCatalogStats(
     val totalModules: Int,

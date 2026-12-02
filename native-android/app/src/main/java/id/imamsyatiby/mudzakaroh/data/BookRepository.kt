@@ -22,6 +22,7 @@ class BookRepository(private val context: Context) {
             "https://raw.githubusercontent.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/main/public/data/library.json"
         private const val CATALOG_CACHE_FILE = "catalog_cache.json"
         private const val BOOKS_DIR_NAME = "maktabah_books"
+        private const val PKG_META_FILE = ".pkg_meta.json"
     }
 
     private val booksRootDir: File
@@ -57,6 +58,21 @@ class BookRepository(private val context: Context) {
         return dirs.filter { it.isDirectory && File(it, "toc.json").exists() }
             .map { it.name }
             .toSet()
+    }
+
+    fun getInstalledBookMeta(bookId: String): InstalledBookMeta {
+        val metaFile = File(File(booksRootDir, bookId), PKG_META_FILE)
+        if (!metaFile.exists()) return InstalledBookMeta()
+        return try {
+            val obj = JSONObject(metaFile.readText(Charsets.UTF_8))
+            InstalledBookMeta(
+                filename = obj.optString("filename", ""),
+                sizeKb = obj.optInt("size_kb", 0),
+                dataVersion = obj.optString("data_version", "")
+            )
+        } catch (_: Exception) {
+            InstalledBookMeta()
+        }
     }
 
     suspend fun loadOfflineBook(bookId: String): BookData? = withContext(Dispatchers.IO) {
@@ -121,6 +137,13 @@ class BookRepository(private val context: Context) {
             i++
             onProgress(70 + ((i * 28) / totalUnits))
         }
+
+        val pkgMetaJson = JSONObject().apply {
+            put("filename", book.pkg.filename)
+            put("size_kb", book.pkg.sizeKb)
+            put("data_version", book.pkg.dataVersion)
+        }.toString()
+        File(bookDir, PKG_META_FILE).writeText(pkgMetaJson, Charsets.UTF_8)
 
         onProgress(100)
         BookData(toc = toc, units = unitsMap)
@@ -251,6 +274,7 @@ class BookRepository(private val context: Context) {
                 pkg = BookPackageMeta(
                     filename = pkgObj.optString("filename", ""),
                     sizeKb = pkgObj.optInt("size_kb", 0),
+                    dataVersion = pkgObj.optString("data_version", ""),
                     url = pkgObj.optString("url", ""),
                     downloadUrl = pkgObj.optString("download_url", "")
                 )

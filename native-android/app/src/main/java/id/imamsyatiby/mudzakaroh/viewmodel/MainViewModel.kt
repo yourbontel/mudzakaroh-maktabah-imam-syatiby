@@ -39,6 +39,7 @@ data class MainUiState(
     val catalog: LibraryCatalog? = null,
     val booksData: Map<String, BookData> = emptyMap(),
     val downloadedBooks: Set<String> = emptySet(),
+    val installedBookMeta: Map<String, InstalledBookMeta> = emptyMap(),
     val downloadingBookId: String? = null,
     val downloadProgress: Int = 0,
     val downloadError: String = "",
@@ -109,8 +110,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val catalog = bookRepo.loadCatalog(preferNetwork = true)
                 val downloaded = bookRepo.listDownloadedBookIds()
                 val loadedMap = mutableMapOf<String, BookData>()
+                val installedMetaMap = mutableMapOf<String, InstalledBookMeta>()
                 downloaded.forEach { bookId ->
-                    bookRepo.loadOfflineBook(bookId)?.let { loadedMap[bookId] = it }
+                    bookRepo.loadOfflineBook(bookId)?.let {
+                        loadedMap[bookId] = it
+                        installedMetaMap[bookId] = bookRepo.getInstalledBookMeta(bookId)
+                    }
                 }
 
                 _uiState.update { cur ->
@@ -125,6 +130,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         catalog = catalog,
                         downloadedBooks = loadedMap.keys,
                         booksData = loadedMap,
+                        installedBookMeta = installedMetaMap,
                         currentBookId = defaultBook
                     )
                 }
@@ -293,6 +299,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun hasBookDataUpdate(book: BookMeta): Boolean {
+        val st = _uiState.value
+        if (!st.downloadedBooks.contains(book.bookId)) return false
+        val installed = st.installedBookMeta[book.bookId] ?: return true
+        if (installed.filename.isBlank()) return true
+        if (installed.filename != book.pkg.filename) return true
+        if (book.pkg.dataVersion.isNotBlank() && installed.dataVersion != book.pkg.dataVersion) return true
+        if (book.pkg.sizeKb > 0 && installed.sizeKb > 0 && installed.sizeKb != book.pkg.sizeKb) return true
+        return false
+    }
+
+    fun updateBookData(bookId: String) {
+        if (isBookLocked(bookId)) return
+        val st = _uiState.value
+        val meta = st.catalog?.books?.find { it.bookId == bookId } ?: return
+        if (st.downloadingBookId != null) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(downloadingBookId = bookId, downloadProgress = 5, downloadError = "")
+            }
+            try {
+                val data = bookRepo.downloadAndExtractBook(meta) { pct ->
+                    _uiState.update { cur -> cur.copy(downloadProgress = pct) }
+                }
+                val newMeta = InstalledBookMeta(
+                    filename = meta.pkg.filename,
+                    sizeKb = meta.pkg.sizeKb,
+                    dataVersion = meta.pkg.dataVersion
+                )
+                _uiState.update { cur ->
+                    cur.copy(
+                        booksData = cur.booksData + (bookId to data),
+                        downloadedBooks = cur.downloadedBooks + bookId,
+                        installedBookMeta = cur.installedBookMeta + (bookId to newMeta),
+                        downloadingBookId = null,
+                        downloadProgress = 0
+                    )
+                }
+                persistState()
+                Toast.makeText(getApplication(), "Data kitab ${meta.titleId} berhasil diperbarui.", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                _uiState.update { cur ->
+                    cur.copy(
+                        downloadingBookId = null,
+                        downloadProgress = 0,
+                        downloadError = "Gagal memperbarui ${meta.titleId}: ${e.message}"
+                    )
+                }
+            }
+        }
+    }
+
     fun openBook(bookId: String) {
         if (isBookLocked(bookId)) return
         val st = _uiState.value
@@ -309,10 +368,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val data = bookRepo.downloadAndExtractBook(meta) { pct ->
                         _uiState.update { cur -> cur.copy(downloadProgress = pct) }
                     }
+                    val newMeta = InstalledBookMeta(
+                        filename = meta.pkg.filename,
+                        sizeKb = meta.pkg.sizeKb,
+                        dataVersion = meta.pkg.dataVersion
+                    )
                     _uiState.update { cur ->
                         cur.copy(
                             booksData = cur.booksData + (bookId to data),
                             downloadedBooks = cur.downloadedBooks + bookId,
+                            installedBookMeta = cur.installedBookMeta + (bookId to newMeta),
                             downloadingBookId = null,
                             downloadProgress = 0
                         )
@@ -368,6 +433,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cur.copy(
                     downloadedBooks = cur.downloadedBooks - bookId,
                     booksData = cur.booksData - bookId,
+                    installedBookMeta = cur.installedBookMeta - bookId,
                     screen = if (cur.currentBookId == bookId && cur.screen != AppScreen.LIBRARY) AppScreen.LIBRARY else cur.screen
                 )
             }
