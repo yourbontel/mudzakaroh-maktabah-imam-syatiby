@@ -1,0 +1,20 @@
+{
+  "name": "Mudzakaroh Maktabah Imam Syatiby",
+  "short_name": "Mudzakaroh Syatiby",
+  "description": "Perpustakaan digital kitab Islam klasik on-demand dengan pembaca dwibahasa Arab-Indonesia, harakat/gundul, dan latihan soal Arab-first.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F5EFE2",
+  "theme_color": "#0F5132",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

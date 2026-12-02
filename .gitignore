@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+dist-ssr/
+*.local
+
+# Android / Capacitor generated native build artifacts
+android/app/build/
+android/.gradle/
+android/local.properties
+android/*.iml
+android/captures/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Logs & OS
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE / Temp
+.vscode/*
+!.vscode/extensions.json
+.idea/
+mudzakaroh_antigravity_starter.zip

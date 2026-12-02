@@ -1,0 +1,328 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background-color: #EFECE4;
+  color: #1C1917;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+.font-arabic {
+  font-family: 'IBM Plex Sans Arabic', 'Noto Naskh Arabic', Tahoma, sans-serif;
+}
+
+.font-ar-plex {
+  font-family: 'IBM Plex Sans Arabic', 'Noto Naskh Arabic', Tahoma, sans-serif;
+}
+
+.font-ar-naskh {
+  font-family: 'Noto Naskh Arabic', 'IBM Plex Sans Arabic', serif;
+}
+
+.font-ar-tajawal {
+  font-family: 'Tajawal', 'IBM Plex Sans Arabic', sans-serif;
+}
+
+.android-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.android-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.android-scroll::-webkit-scrollbar-thumb {
+  background: #C8C0B0;
+  border-radius: 999px;
+}
+
+.stage-wrapper {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 16px 16px;
+  gap: 10px;
+}
+
+.phone-frame {
+  width: 412px;
+  max-width: 100%;
+  height: min(840px, calc(100vh - 64px));
+  border-radius: 38px;
+  border: 9px solid #1C1917;
+  box-shadow: 0 22px 50px -16px rgba(28, 25, 23, 0.28), 0 0 0 1px rgba(28, 25, 23, 0.12);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  transition: width 0.22s ease, height 0.22s ease, border-radius 0.22s ease;
+}
+
+.phone-frame.expanded {
+  width: min(860px, calc(100vw - 32px));
+  height: calc(100vh - 64px);
+  border-radius: 20px;
+  border-width: 4px;
+}
+
+.desktop-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 412px;
+  max-width: 100%;
+  transition: width 0.22s ease;
+}
+
+.desktop-toolbar.expanded {
+  width: min(860px, calc(100vw - 32px));
+}
+
+/* Native mobile & Capacitor WebView: edge-to-edge full screen */
+@media (max-width: 520px) {
+  .stage-wrapper {
+    padding: 0;
+    gap: 0;
+  }
+  .desktop-toolbar {
+    display: none !important;
+  }
+  .phone-frame,
+  .phone-frame.expanded {
+    width: 100vw;
+    height: 100dvh;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .android-status-bar,
+  .android-gesture-bar {
+    display: none !important;
+  }
+}
+
+.is-native-app .stage-wrapper {
+  padding: 0;
+  gap: 0;
+}
+.is-native-app .desktop-toolbar,
+.is-native-app .android-status-bar,
+.is-native-app .android-gesture-bar {
+  display: none !important;
+}
+.is-native-app .phone-frame,
+.is-native-app .phone-frame.expanded {
+  width: 100vw;
+  height: 100dvh;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.arabic-body {
+  line-height: 2.18;
+  text-align: right;
+  word-spacing: 1.5px;
+}
+
+.id-body {
+  line-height: 1.82;
+  text-align: left;
+}
+
+/* App-Wide Themes: Terang (light), Krem (cream), Gelap (dark) */
+#phoneFrame[data-theme="light"] {
+  --bg-app: #F6F7F8;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #F1F3F5;
+  --border: #E2E6EA;
+  --text-main: #18181B;
+  --text-muted: #52525B;
+  --text-light: #71717A;
+  --accent: #0F5132;
+  --accent-hover: #0B3D25;
+  --accent-soft: #E8F3ED;
+  --accent-text: #0F5132;
+  --gold: #9A7020;
+  --gold-soft: #FBF4E4;
+  --quran: #0F5132;
+  --heading: #0F5132;
+}
+
+#phoneFrame[data-theme="cream"] {
+  --bg-app: #F5EFE2;
+  --bg-card: #FCF8EE;
+  --bg-subtle: #EFE6D4;
+  --border: #DFD2B8;
+  --text-main: #2C2218;
+  --text-muted: #5C4D3C;
+  --text-light: #82705B;
+  --accent: #0F5132;
+  --accent-hover: #0B3D25;
+  --accent-soft: #E5EFE8;
+  --accent-text: #0F5132;
+  --gold: #8F6418;
+  --gold-soft: #F4E7C8;
+  --quran: #0E4D2F;
+  --heading: #7C5817;
+}
+
+#phoneFrame[data-theme="dark"] {
+  --bg-app: #121417;
+  --bg-card: #1B1E23;
+  --bg-subtle: #242830;
+  --border: #2F343F;
+  --text-main: #ECEAE4;
+  --text-muted: #B6B3AC;
+  --text-light: #8A8985;
+  --accent: #147A4B;
+  --accent-hover: #10633D;
+  --accent-soft: #163326;
+  --accent-text: #6EE7B7;
+  --gold: #E2B857;
+  --gold-soft: #2E2718;
+  --quran: #6EE7B7;
+  --heading: #E2B857;
+}
+
+#phoneFrame {
+  background-color: var(--bg-app) !important;
+  color: var(--text-main) !important;
+}
+
+#phoneFrame .bg-ivory {
+  background-color: var(--bg-app) !important;
+}
+
+#phoneFrame .bg-paper {
+  background-color: var(--bg-card) !important;
+}
+
+#phoneFrame .bg-ivory\/60,
+#phoneFrame .bg-ivory\/70 {
+  background-color: var(--bg-subtle) !important;
+}
+
+#phoneFrame .border-hairline,
+#phoneFrame .divide-hairline > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border) !important;
+}
+
+#phoneFrame .text-ink {
+  color: var(--text-main) !important;
+}
+
+#phoneFrame .text-inkMuted {
+  color: var(--text-muted) !important;
+}
+
+#phoneFrame .text-inkLight {
+  color: var(--text-light) !important;
+}
+
+#phoneFrame .bg-emeraldDeep {
+  background-color: var(--accent) !important;
+}
+
+#phoneFrame .hover\:bg-emeraldHover:hover {
+  background-color: var(--accent-hover) !important;
+}
+
+#phoneFrame .bg-emeraldSoft,
+#phoneFrame .bg-emeraldSoft\/40 {
+  background-color: var(--accent-soft) !important;
+}
+
+#phoneFrame .text-emeraldDeep {
+  color: var(--accent-text) !important;
+}
+
+#phoneFrame .border-emeraldDeep {
+  border-color: var(--accent-text) !important;
+}
+
+#phoneFrame .bg-goldSoft,
+#phoneFrame .bg-goldSoft\/60 {
+  background-color: var(--gold-soft) !important;
+}
+
+#phoneFrame .text-goldMuted {
+  color: var(--gold) !important;
+}
+
+#phoneFrame .border-goldMuted {
+  border-color: var(--gold) !important;
+}
+
+#phoneFrame .reader-quran {
+  color: var(--quran) !important;
+  font-weight: 600;
+}
+
+#phoneFrame .reader-heading {
+  color: var(--heading) !important;
+  font-weight: 700;
+}
+
+#phoneFrame .reader-id {
+  color: var(--text-main) !important;
+}
+
+#phoneFrame .reader-footnote {
+  color: var(--text-muted) !important;
+  border-color: var(--border) !important;
+}
+
+#phoneFrame input,
+#phoneFrame select {
+  background-color: var(--bg-subtle) !important;
+  color: var(--text-main) !important;
+  border-color: var(--border) !important;
+}
+
+#phoneFrame[data-theme="dark"] .bg-\[\#ECFDF5\] {
+  background-color: #132B20 !important;
+  color: #A7F3D0 !important;
+}
+
+#phoneFrame[data-theme="dark"] .bg-\[\#FEF2F2\] {
+  background-color: #2F171A !important;
+  color: #FECACA !important;
+}
+
+#phoneFrame[data-theme="dark"] .text-\[\#14532D\] {
+  color: #A7F3D0 !important;
+}
+
+#phoneFrame[data-theme="dark"] .text-\[\#7F1D1D\] {
+  color: #FECACA !important;
+}
+
+#phoneFrame[data-theme="dark"] .text-\[\#15803D\] {
+  color: #6EE7B7 !important;
+}
+
+#phoneFrame[data-theme="dark"] .text-\[\#B91C1C\] {
+  color: #FCA5A5 !important;
+}
+
+#phoneFrame[data-theme="dark"] .android-gesture-bar > div {
+  background-color: rgba(255, 255, 255, 0.28) !important;
+}
+
+#phoneFrame[data-theme="dark"] .android-status-bar span.rounded-full {
+  background-color: #050505 !important;
+}

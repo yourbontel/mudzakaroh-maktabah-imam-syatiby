@@ -1,0 +1,163 @@
+import { bmKey, curUnit, isQuizLocked, state } from '../state/store';
+import { escapeHtml, formatArabicKitab, formatIndonesianKitab, toArabicDigits } from '../utils/formatters';
+import { themeSwitcherHtml } from './shared';
+
+export function renderReader(): string {
+  const u = curUnit();
+  if (!u) {
+    return `<div class="p-6 text-center text-xs text-inkMuted">Unit tidak ditemukan.</div>`;
+  }
+  const page = u.pages[state.currentPageIdx] || u.pages[0];
+  if (!page) {
+    return `<div class="p-6 text-center text-xs text-inkMuted">Halaman unit kosong.</div>`;
+  }
+  const totalPages = u.pages.length;
+  const bookmarked = Boolean(state.bookmarks[bmKey(state.currentBookId, u.unit_id, page.book_page)]);
+  const quizLocked = isQuizLocked(state.currentBookId, u.unit_id);
+
+  const subChips = (u.subtopics || [])
+    .map((sub) => {
+      const isActive = page.book_page === sub.book_page;
+      return `
+        <button onclick="jumpToBookPage(${sub.book_page})" class="shrink-0 px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
+          isActive ? 'bg-emeraldSoft border-emeraldDeep text-emeraldDeep' : 'bg-paper border-hairline text-inkMuted'
+        }">
+          <span class="block text-[10px] font-semibold text-goldMuted">hlm. ${sub.book_page}</span>
+          <span class="block text-[11px] font-medium max-w-[170px] truncate">${escapeHtml(sub.title_id)}</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="p-4 space-y-3">
+      <div class="bg-paper border border-hairline rounded-2xl p-3.5">
+        <p class="font-arabic text-base font-bold text-ink leading-relaxed" dir="rtl">${escapeHtml(u.title_ar)}</p>
+        <p class="text-xs text-inkMuted mt-0.5">${escapeHtml(u.title_id)}</p>
+
+        <div class="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-hairline">
+          <div class="inline-flex bg-ivory border border-hairline rounded-lg p-0.5 text-[11px]">
+            <button onclick="setReaderMode('ar')" class="px-2.5 py-1 rounded-md font-medium ${
+              state.readerMode === 'ar' ? 'bg-emeraldDeep text-white' : 'text-inkMuted'
+            }">Arab</button>
+            <button onclick="setReaderMode('bilingual')" class="px-2.5 py-1 rounded-md font-medium ${
+              state.readerMode === 'bilingual' ? 'bg-emeraldDeep text-white' : 'text-inkMuted'
+            }">Dwibahasa</button>
+            <button onclick="setReaderMode('id')" class="px-2.5 py-1 rounded-md font-medium ${
+              state.readerMode === 'id' ? 'bg-emeraldDeep text-white' : 'text-inkMuted'
+            }">Indo</button>
+          </div>
+          <div class="inline-flex items-center gap-1 bg-ivory border border-hairline rounded-lg px-1.5 py-0.5 text-xs">
+            <button onclick="adjustFontSize(-2)" class="px-1.5 py-0.5 font-semibold text-inkMuted hover:text-ink">A-</button>
+            <span class="text-[10px] text-inkLight">${state.arabicFontSize}</span>
+            <button onclick="adjustFontSize(2)" class="px-1.5 py-0.5 font-semibold text-inkMuted hover:text-ink">A+</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-hairline/70 flex-wrap">
+          <div class="inline-flex items-center gap-1 text-[10px]">
+            <span class="text-inkLight mr-0.5">Font:</span>
+            <button onclick="setReaderFont('naskh')" class="px-2 py-0.5 rounded border ${
+              state.readerFont === 'naskh'
+                ? 'bg-emeraldSoft border-emeraldDeep text-emeraldDeep font-semibold'
+                : 'bg-ivory border-hairline text-inkMuted'
+            }">Naskh</button>
+            <button onclick="setReaderFont('plex')" class="px-2 py-0.5 rounded border ${
+              state.readerFont === 'plex'
+                ? 'bg-emeraldSoft border-emeraldDeep text-emeraldDeep font-semibold'
+                : 'bg-ivory border-hairline text-inkMuted'
+            }">Plex</button>
+            <button onclick="setReaderFont('tajawal')" class="px-2 py-0.5 rounded border ${
+              state.readerFont === 'tajawal'
+                ? 'bg-emeraldSoft border-emeraldDeep text-emeraldDeep font-semibold'
+                : 'bg-ivory border-hairline text-inkMuted'
+            }">Tajawal</button>
+            <button onclick="toggleHarakat()" title="Tampilkan atau sembunyikan harakat (tanda baca Arab)" class="px-2 py-0.5 rounded border ${
+              state.showHarakat
+                ? 'bg-goldSoft border-goldMuted text-ink font-semibold'
+                : 'bg-ivory border-hairline text-inkMuted'
+            }">${state.showHarakat ? 'Harakat' : 'Gundul'}</button>
+          </div>
+          ${themeSwitcherHtml()}
+        </div>
+      </div>
+
+      ${
+        subChips
+          ? `
+        <div>
+          <p class="text-[10px] uppercase tracking-wider font-semibold text-inkLight mb-1.5 px-0.5">Lompat ke Sub-bab</p>
+          <div class="flex gap-2 overflow-x-auto android-scroll pb-1">${subChips}</div>
+        </div>
+      `
+          : ''
+      }
+
+      <article class="bg-paper border border-hairline rounded-2xl overflow-hidden">
+        <div class="bg-ivory/70 px-4 py-2.5 border-b border-hairline flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-semibold text-emeraldDeep">Halaman Kitab ${page.book_page}</span>
+            <span class="font-arabic text-xs font-semibold text-goldMuted" dir="rtl">• ص ${toArabicDigits(page.book_page)}</span>
+          </div>
+          <button onclick="togglePageBookmark()" class="px-2.5 py-1 rounded-full border text-[10px] font-semibold flex items-center gap-1 transition-colors ${
+            bookmarked
+              ? 'bg-goldSoft border-goldMuted text-ink'
+              : 'bg-paper border-hairline text-inkMuted hover:text-ink'
+          }">
+            <i data-lucide="bookmark" class="w-3 h-3 ${bookmarked ? 'text-goldMuted fill-current' : ''}"></i>
+            <span>${bookmarked ? 'Ditandai' : 'Tanda Baca'}</span>
+          </button>
+        </div>
+        <div class="px-5 py-5 space-y-5">
+          ${
+            state.readerMode !== 'id'
+              ? `<div dir="rtl" class="font-ar-${state.readerFont} arabic-body" style="font-size: ${state.arabicFontSize}px;">${formatArabicKitab(page.text_ar, state.showHarakat)}</div>`
+              : ''
+          }
+          ${
+            state.readerMode === 'bilingual'
+              ? `
+            <div class="border-t border-goldMuted/30 pt-4">
+              <p class="text-[10px] uppercase tracking-wider font-semibold text-goldMuted mb-2.5">Terjemahan Indonesia</p>
+              <div class="reader-id id-body" style="font-size: ${Math.max(14, Math.round(state.arabicFontSize * 0.7))}px;">${formatIndonesianKitab(page.text_id)}</div>
+            </div>
+          `
+              : ''
+          }
+          ${
+            state.readerMode === 'id'
+              ? `<div class="reader-id id-body" style="font-size: ${Math.max(15, Math.round(state.arabicFontSize * 0.72))}px;">${formatIndonesianKitab(page.text_id)}</div>`
+              : ''
+          }
+        </div>
+      </article>
+
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button onclick="changePage(-1)" ${state.currentPageIdx === 0 ? 'disabled' : ''} class="px-3 py-2 rounded-xl border border-hairline bg-paper text-xs font-medium flex items-center gap-1 ${
+    state.currentPageIdx === 0 ? 'opacity-40 cursor-not-allowed' : 'text-ink'
+  }">
+          <i data-lucide="chevron-left" class="w-4 h-4"></i><span>Sebelumnya</span>
+        </button>
+        <span class="text-xs font-medium text-inkMuted">${state.currentPageIdx + 1} / ${totalPages}</span>
+        <button onclick="changePage(1)" ${state.currentPageIdx >= totalPages - 1 ? 'disabled' : ''} class="px-3 py-2 rounded-xl border border-hairline bg-paper text-xs font-medium flex items-center gap-1 ${
+    state.currentPageIdx >= totalPages - 1 ? 'opacity-40 cursor-not-allowed' : 'text-ink'
+  }">
+          <span>Berikutnya</span><i data-lucide="chevron-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <button onclick="openUnitQuiz('${u.unit_id}')" ${quizLocked ? 'disabled' : ''} class="w-full py-3 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 ${
+    quizLocked
+      ? 'bg-ivory border border-hairline text-inkLight opacity-70 cursor-not-allowed'
+      : 'bg-emeraldDeep text-white hover:bg-emeraldHover'
+  }">
+        <i data-lucide="${quizLocked ? 'lock' : 'clipboard-check'}" class="w-4 h-4"></i>
+        <span>${
+          quizLocked
+            ? `Latihan Unit ${u.unit_number} Sedang Dikunci Admin`
+            : `Kerjakan Latihan Bahasa Arab Unit ${u.unit_number} (${u.exercises.length} Soal)`
+        }</span>
+      </button>
+    </div>
+  `;
+}

@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "app_name": "Mudzakaroh Maktabah Imam Syatiby",
+  "updated_at": "2026-12-02",
+  "categories": [
+    "Ushul Fikih",
+    "Aqidah"
+  ],
+  "books": [
+    {
+      "book_id": "ushul_fiqh_sulami",
+      "category": "Ushul Fikih",
+      "title_ar": "أصول الفقه الذي لا يسع الفقيه جهله",
+      "title_id": "Ushul al-Fiqh yang Tidak Boleh Tidak Diketahui oleh Seorang Faqih",
+      "author_ar": "أ.د. عياض بن نامي السلمي",
+      "author_id": "Prof. Dr. 'Iyadh bin Nami as-Sulami",
+      "publisher": "دار ابن الجوزي • الطبعة الثانية ١٤٣٩هـ",
+      "stats": {
+        "total_modules": 7,
+        "total_units": 31,
+        "total_book_pages": 517,
+        "total_exercises": 258,
+        "exercise_distribution": "proportional_by_unit_density (5 to 21 per unit)"
+      },
+      "package": {
+        "filename": "ushul_fiqh_app_data_v2.1.zip",
+        "size_kb": 806,
+        "url": "./data/ushul_fiqh_app_data_v2.1.zip",
+        "drive_file_id": "1ZQMCuxZ6LgxKoe7B1GwzEpGBjztvbcGD",
+        "download_url": "https://drive.google.com/uc?export=download&id=1ZQMCuxZ6LgxKoe7B1GwzEpGBjztvbcGD",
+        "view_url": "https://drive.google.com/file/d/1ZQMCuxZ6LgxKoe7B1GwzEpGBjztvbcGD/view?usp=drivesdk"
+      }
+    },
+    {
+      "book_id": "taqrib_dar_taarudh",
+      "category": "Aqidah",
+      "title_ar": "تقريب درء تعارض العقل والنقل لشيخ الإسلام ابن تيمية",
+      "title_id": "Taqrib Dar' Ta'arudh al-'Aql wa an-Naql (Ringkasan Keselarasan Akal & Wahyu)",
+      "author_ar": "د. عبد الله بن سلمان الفيفي",
+      "author_id": "Dr. 'Abdullah bin Salman al-Faifi",
+      "publisher": "دار طيبة الخضراء • الطبعة الثانية ١٤٤٣هـ",
+      "stats": {
+        "total_modules": 5,
+        "total_units": 11,
+        "total_subtopics": 35,
+        "total_pages": 163,
+        "total_exercises": 82,
+        "exercise_distribution": "proportional_by_unit_density (5 to 12 per unit)"
+      },
+      "package": {
+        "filename": "taqrib_dar_taarudh_app_data_v2.1.zip",
+        "size_kb": 239,
+        "url": "./data/taqrib_dar_taarudh_app_data_v2.1.zip",
+        "drive_file_id": "1PagRT6YKYNNJEPPdXbxmYQepzAC16W99",
+        "download_url": "https://drive.google.com/uc?export=download&id=1PagRT6YKYNNJEPPdXbxmYQepzAC16W99",
+        "view_url": "https://drive.google.com/file/d/1PagRT6YKYNNJEPPdXbxmYQepzAC16W99/view?usp=drivesdk"
+      }
+    }
+  ]
+}

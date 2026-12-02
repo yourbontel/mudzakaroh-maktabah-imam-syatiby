@@ -1,0 +1,105 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Jenis build APK"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+          - both
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build APK (${{ github.event.inputs.build_type || 'debug' }})
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle & sync Capacitor Android
+        env:
+          VITE_LIBRARY_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/public/data/library.json
+          VITE_VERSION_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/public/version.json
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Prepare Gradle wrapper
+        run: |
+          sed -i 's/\r$//' android/gradlew
+          chmod +x android/gradlew
+
+      - name: Build Debug APK
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'debug' || (github.event.inputs.build_type || 'debug') == 'both' || startsWith(github.ref, 'refs/tags/v') }}
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Rename Debug APK
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'debug' || (github.event.inputs.build_type || 'debug') == 'both' || startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          mkdir -p release-artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/mudzakaroh-syatiby-debug.apk
+
+      - name: Decode Release Keystore (jika secrets tersedia)
+        id: keystore
+        if: ${{ ((github.event.inputs.build_type || 'debug') == 'release' || (github.event.inputs.build_type || 'debug') == 'both' || startsWith(github.ref, 'refs/tags/v')) && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
+
+      - name: Build Release APK
+        if: ${{ ((github.event.inputs.build_type || 'debug') == 'release' || (github.event.inputs.build_type || 'debug') == 'both' || startsWith(github.ref, 'refs/tags/v')) && steps.keystore.outputs.path != '' }}
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon
+          mkdir -p ../release-artifacts
+          cp app/build/outputs/apk/release/app-release.apk ../release-artifacts/mudzakaroh-syatiby-release.apk
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mudzakaroh-syatiby-apk
+          path: release-artifacts/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release (saat push tag v*)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-artifacts/*.apk
+          generate_release_notes: true

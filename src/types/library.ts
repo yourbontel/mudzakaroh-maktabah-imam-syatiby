@@ -1,0 +1,164 @@
+export interface BookPackageMeta {
+  filename: string;
+  size_kb: number;
+  url?: string;
+  drive_file_id?: string;
+  download_url?: string;
+  view_url?: string;
+}
+
+export interface BookCatalogStats {
+  total_modules: number;
+  total_units: number;
+  total_subtopics?: number;
+  total_pages?: number;
+  total_book_pages?: number;
+  total_exercises: number;
+  exercise_distribution?: string;
+}
+
+export interface BookMeta {
+  book_id: string;
+  category: string;
+  title_ar: string;
+  title_id: string;
+  author_ar: string;
+  author_id: string;
+  publisher: string;
+  stats: BookCatalogStats;
+  package: BookPackageMeta;
+}
+
+export interface LibraryCatalog {
+  schema_version: string;
+  app_name: string;
+  updated_at: string;
+  categories: string[];
+  books: BookMeta[];
+}
+
+export interface Subtopic {
+  title_ar: string;
+  title_id: string;
+  book_page: number;
+}
+
+export interface BookPage {
+  book_page: number;
+  text_ar: string;
+  text_id: string;
+}
+
+export interface Exercise {
+  id: string;
+  question_ar: string;
+  question_id: string;
+  options_ar: string[];
+  options_id: string[];
+  correct_index: number;
+  explanation_ar: string;
+  explanation_id: string;
+}
+
+export interface UnitSummary {
+  unit_id: string;
+  unit_number: number;
+  title_ar: string;
+  title_id: string;
+  book_page_start: number;
+  book_page_end: number;
+  page_count: number;
+  exercise_count: number;
+  subtopics?: Subtopic[];
+}
+
+export interface TocModule {
+  module_id: string;
+  module_number: number;
+  title_ar: string;
+  title_id: string;
+  book_page_start: number;
+  book_page_end: number;
+  unit_count: number;
+  units: UnitSummary[];
+}
+
+export interface BookToc {
+  schema_version?: string;
+  book?: Record<string, unknown>;
+  stats: BookCatalogStats;
+  modules: TocModule[];
+}
+
+export interface UnitData {
+  unit_id: string;
+  unit_number: number;
+  module_id: string;
+  module_title_ar?: string;
+  module_title_id?: string;
+  title_ar: string;
+  title_id: string;
+  book_page_start: number;
+  book_page_end: number;
+  subtopics?: Subtopic[];
+  pages: BookPage[];
+  exercises: Exercise[];
+}
+
+export interface BookData {
+  toc: BookToc;
+  units: Record<string, UnitData>;
+}
+
+export interface BookmarkItem {
+  bookId: string;
+  unitId: string;
+  pageIdx: number;
+  bookPage: number;
+  unitNumber: number;
+  unitTitle: string;
+  bookTitle: string;
+  category: string;
+  savedAt: string;
+}
+
+export interface FlaggedQuestionItem {
+  bookId: string;
+  unitId: string;
+  exId: string;
+  exIdx: number;
+  reason: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface StudentAccount {
+  username: string;
+  password: string;
+  name: string;
+  classCode: string;
+}
+
+export interface CurrentUser {
+  role: 'student' | 'admin';
+  isAdmin?: boolean;
+  username: string;
+  name: string;
+  classCode: string;
+}
+
+export type ReaderTheme = 'light' | 'cream' | 'dark';
+export type ReaderMode = 'ar' | 'bilingual' | 'id';
+export type ReaderFont = 'naskh' | 'plex' | 'tajawal';
+export type ScreenName = 'library' | 'toc' | 'reader' | 'quiz' | 'progress';
+export type UpdateStatus = 'idle' | 'checking' | 'available' | 'updating' | 'uptodate' | 'error';
+
+export interface VersionManifest {
+  version: string;
+  versionCode?: number;
+  released_at?: string;
+  min_native_version?: string;
+  bundle_url?: string;
+  catalog_url?: string;
+  notes?: string;
+}
