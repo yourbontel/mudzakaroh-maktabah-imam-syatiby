@@ -1,14 +1,10 @@
 package id.imamsyatiby.mudzakaroh.data
 
-import android.content.Context
-import androidx.core.content.FileProvider
 import id.imamsyatiby.mudzakaroh.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -163,53 +159,6 @@ class SyncRepository {
             )
         } catch (_: Exception) {
             null
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    suspend fun downloadApkToCache(
-        context: Context,
-        apkUrl: String,
-        onProgress: (Int) -> Unit
-    ): android.net.Uri = withContext(Dispatchers.IO) {
-        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val outFile = File(updatesDir, "mudzakaroh-update.apk")
-        if (outFile.exists()) outFile.delete()
-
-        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 60000
-            instanceFollowRedirects = true
-            requestMethod = "GET"
-        }
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            val contentType = conn.contentType ?: ""
-            if (contentType.contains("text/html", ignoreCase = true)) {
-                throw IllegalStateException("URL belum berisi file APK langsung")
-            }
-            val total = conn.contentLength.takeIf { it > 0 } ?: 0
-            val buf = ByteArray(16 * 1024)
-            var received = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(outFile).use { fos ->
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        fos.write(buf, 0, read)
-                        received += read
-                        if (total > 0) {
-                            onProgress(((received * 100L) / total).toInt().coerceIn(1, 99))
-                        } else {
-                            onProgress(50)
-                        }
-                    }
-                }
-            }
-            onProgress(100)
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         } finally {
             conn.disconnect()
         }

@@ -1046,39 +1046,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun installAppUpdate() {
-        val st = _uiState.value
-        val remote = st.remoteVersion ?: return
-        if (st.updateStatus == UpdateStatus.UPDATING) return
+        val remote = _uiState.value.remoteVersion ?: return
         val appCtx = getApplication<Application>()
-
-        viewModelScope.launch {
-            if (remote.apkUrl.isNotBlank()) {
-                _uiState.update { it.copy(updateStatus = UpdateStatus.UPDATING, updateProgress = 5, updateMessage = "") }
-                try {
-                    val apkUri = syncRepo.downloadApkToCache(appCtx, remote.apkUrl) { pct ->
-                        _uiState.update { cur -> cur.copy(updateProgress = pct) }
-                    }
-                    _uiState.update { it.copy(updateStatus = UpdateStatus.AVAILABLE, updateProgress = 0) }
-                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(apkUri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    appCtx.startActivity(installIntent)
-                    return@launch
-                } catch (_: Exception) {
-                    // Fall back to opening release page in browser
-                }
-            }
-
-            _uiState.update { it.copy(updateStatus = UpdateStatus.AVAILABLE, updateProgress = 0) }
-            val fallbackUrl = remote.releaseUrl.ifBlank {
+        val targetUrl = remote.apkUrl.ifBlank {
+            remote.releaseUrl.ifBlank {
                 "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases"
             }
-            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            appCtx.startActivity(browserIntent)
         }
+        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        appCtx.startActivity(browserIntent)
     }
 
     fun syncProgressNow(forcePull: Boolean = false) {
