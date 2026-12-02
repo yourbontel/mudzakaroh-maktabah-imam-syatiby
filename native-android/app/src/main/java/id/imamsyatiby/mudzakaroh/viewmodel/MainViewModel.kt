@@ -2,6 +2,9 @@ package id.imamsyatiby.mudzakaroh.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import id.imamsyatiby.mudzakaroh.BuildConfig
@@ -76,7 +79,9 @@ data class MainUiState(
     val autoUpdateEnabled: Boolean = true,
     val appVersion: String = BuildConfig.VERSION_NAME,
     val remoteVersion: VersionManifest? = null,
-    val updateStatus: UpdateStatus = UpdateStatus.IDLE
+    val updateStatus: UpdateStatus = UpdateStatus.IDLE,
+    val updateProgress: Int = 0,
+    val updateMessage: String = ""
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -911,9 +916,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForAppUpdate(silent: Boolean = false) {
+        if (_uiState.value.updateStatus == UpdateStatus.CHECKING || _uiState.value.updateStatus == UpdateStatus.UPDATING) return
         viewModelScope.launch {
             if (!silent) {
-                _uiState.update { it.copy(updateStatus = UpdateStatus.CHECKING) }
+                _uiState.update { it.copy(updateStatus = UpdateStatus.CHECKING, updateMessage = "") }
             }
             val latestCatalog = try {
                 bookRepo.loadCatalog(preferNetwork = true)
@@ -922,17 +928,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val remote = syncRepo.fetchRemoteVersion()
             _uiState.update { cur ->
-                val isNewer = remote != null && compareSemver(remote.version, cur.appVersion) > 0
+                val isNewer = remote != null && (
+                    remote.versionCode > BuildConfig.VERSION_CODE ||
+                        compareSemver(remote.version, cur.appVersion) > 0
+                    )
                 cur.copy(
                     catalog = latestCatalog ?: cur.catalog,
                     remoteVersion = remote,
                     updateStatus = when {
                         isNewer -> UpdateStatus.AVAILABLE
+                        remote == null && !silent -> UpdateStatus.ERROR
                         !silent -> UpdateStatus.UP_TO_DATE
                         else -> cur.updateStatus
+                    },
+                    updateMessage = when {
+                        isNewer -> remote?.notes.orEmpty()
+                        remote == null && !silent -> "Gagal terhubung ke server pembaruan."
+                        else -> ""
                     }
                 )
             }
+            if (!silent) {
+                val st = _uiState.value
+                val msg = when (st.updateStatus) {
+                    UpdateStatus.AVAILABLE -> "Pembaruan v${st.remoteVersion?.version} tersedia!"
+                    UpdateStatus.UP_TO_DATE -> "Sudah versi terbaru (v${st.appVersion}) & katalog tersinkron."
+                    UpdateStatus.ERROR -> "Gagal memeriksa update. Periksa koneksi internet."
+                    else -> ""
+                }
+                if (msg.isNotBlank()) {
+                    Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun installAppUpdate() {
+        val st = _uiState.value
+        val remote = st.remoteVersion ?: return
+        if (st.updateStatus == UpdateStatus.UPDATING) return
+        val appCtx = getApplication<Application>()
+
+        viewModelScope.launch {
+            if (remote.apkUrl.isNotBlank()) {
+                _uiState.update { it.copy(updateStatus = UpdateStatus.UPDATING, updateProgress = 5, updateMessage = "") }
+                try {
+                    val apkUri = syncRepo.downloadApkToCache(appCtx, remote.apkUrl) { pct ->
+                        _uiState.update { cur -> cur.copy(updateProgress = pct) }
+                    }
+                    _uiState.update { it.copy(updateStatus = UpdateStatus.AVAILABLE, updateProgress = 0) }
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(apkUri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    appCtx.startActivity(installIntent)
+                    return@launch
+                } catch (_: Exception) {
+                    // Fall back to opening release page in browser
+                }
+            }
+
+            _uiState.update { it.copy(updateStatus = UpdateStatus.AVAILABLE, updateProgress = 0) }
+            val fallbackUrl = remote.releaseUrl.ifBlank {
+                "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases"
+            }
+            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appCtx.startActivity(browserIntent)
         }
     }
 

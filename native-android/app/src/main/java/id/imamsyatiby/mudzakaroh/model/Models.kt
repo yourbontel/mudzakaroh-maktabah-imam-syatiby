@@ -38,6 +38,7 @@ enum class UpdateStatus {
     IDLE,
     CHECKING,
     AVAILABLE,
+    UPDATING,
     UP_TO_DATE,
     ERROR
 }
@@ -192,6 +193,8 @@ data class VersionManifest(
     val version: String,
     val versionCode: Int = 1,
     val releasedAt: String = "",
+    val apkUrl: String = "",
+    val releaseUrl: String = "",
     val notes: String = ""
 )
 

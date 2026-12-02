@@ -344,29 +344,73 @@ fun ProgressScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = when (state.updateStatus) {
-                            UpdateStatus.CHECKING -> "Memeriksa pembaruan di server..."
-                            UpdateStatus.AVAILABLE -> "Versi v${state.remoteVersion?.version} tersedia!"
-                            UpdateStatus.UP_TO_DATE -> "Aplikasi & katalog sudah terbaru (v${state.appVersion})."
-                            else -> if (state.autoUpdateEnabled) "Pemeriksaan otomatis aktif." else "Pemeriksaan otomatis mati."
-                        },
-                        fontSize = 11.sp,
-                        color = p.textMuted,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedButton(
-                        onClick = { vm.checkForAppUpdate(silent = false) },
-                        enabled = state.updateStatus != UpdateStatus.CHECKING,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Text(if (state.updateStatus == UpdateStatus.CHECKING) "Mengecek..." else "Cek Update", fontSize = 11.sp, color = p.textMain)
+                when (state.updateStatus) {
+                    UpdateStatus.UPDATING -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Mengunduh APK v${state.remoteVersion?.version ?: ""}...", fontSize = 11.sp, color = p.textMuted)
+                                Text("${state.updateProgress}%", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                            }
+                            LinearProgressIndicator(
+                                progress = { (state.updateProgress / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                                color = p.accent,
+                                trackColor = p.bgApp
+                            )
+                        }
+                    }
+                    UpdateStatus.AVAILABLE -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(p.goldSoft)
+                                .border(1.dp, p.gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Pembaruan v${state.remoteVersion?.version ?: ""} siap dipasang", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                            Text(
+                                state.remoteVersion?.notes?.ifBlank { "Pembaruan aplikasi & sinkronisasi katalog terbaru." } ?: "",
+                                fontSize = 11.sp,
+                                color = p.textMuted
+                            )
+                            Button(
+                                onClick = { vm.installAppUpdate() },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = p.accent),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Perbarui Sekarang ke v${state.remoteVersion?.version ?: ""}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+                        }
+                    }
+                    else -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when (state.updateStatus) {
+                                    UpdateStatus.CHECKING -> "Memeriksa pembaruan di server..."
+                                    UpdateStatus.UP_TO_DATE -> "Aplikasi & katalog sudah terbaru (v${state.appVersion})."
+                                    UpdateStatus.ERROR -> state.updateMessage.ifBlank { "Gagal memeriksa pembaruan." }
+                                    else -> if (state.autoUpdateEnabled) "Pemeriksaan otomatis aktif." else "Pemeriksaan otomatis mati."
+                                },
+                                fontSize = 11.sp,
+                                color = if (state.updateStatus == UpdateStatus.ERROR) p.errorText else p.textMuted,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = { vm.checkForAppUpdate(silent = false) },
+                                enabled = state.updateStatus != UpdateStatus.CHECKING,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Text(if (state.updateStatus == UpdateStatus.CHECKING) "Mengecek..." else "Cek Update", fontSize = 11.sp, color = p.textMain)
+                            }
+                        }
                     }
                 }
             }

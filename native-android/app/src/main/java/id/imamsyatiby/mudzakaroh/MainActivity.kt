@@ -236,6 +236,21 @@ private fun DynamicTopHeader(
                 ) {
                     Text("PERPUSTAKAAN DIGITAL", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.gold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = p.bgCard,
+                            border = BorderStroke(1.dp, p.border),
+                            modifier = Modifier.clickable { vm.checkForAppUpdate(silent = false) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Cek Update", tint = p.accentText, modifier = Modifier.size(13.dp))
+                                Text("Update", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                            }
+                        }
                         if (!isAdmin) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),

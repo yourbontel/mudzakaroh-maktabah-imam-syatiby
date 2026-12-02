@@ -57,21 +57,54 @@ fun LibraryScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (state.updateStatus == UpdateStatus.AVAILABLE && state.remoteVersion != null) {
+        if ((state.updateStatus == UpdateStatus.AVAILABLE || state.updateStatus == UpdateStatus.UPDATING) && state.remoteVersion != null) {
             item {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(p.goldSoft)
                         .border(1.dp, p.gold.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                         .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Pembaruan v${state.remoteVersion.version} Tersedia", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.textMain)
-                        Text("Cek tab Progres untuk detail sinkronisasi & rilis.", fontSize = 11.sp, color = p.textMuted)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Pembaruan Aplikasi v${state.remoteVersion.version} Tersedia", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                            Text(
+                                state.remoteVersion.notes.ifBlank { "Sinkronisasi katalog & pembaruan aplikasi." },
+                                fontSize = 11.sp,
+                                color = p.textMuted,
+                                maxLines = 2
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { vm.installAppUpdate() },
+                            enabled = state.updateStatus != UpdateStatus.UPDATING,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.accent),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                if (state.updateStatus == UpdateStatus.UPDATING) "${state.updateProgress}%" else "Perbarui",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                    if (state.updateStatus == UpdateStatus.UPDATING) {
+                        LinearProgressIndicator(
+                            progress = { (state.updateProgress / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
+                            color = p.accent,
+                            trackColor = p.bgCard
+                        )
                     }
                 }
             }
