@@ -22,6 +22,7 @@ native-android/.idea/
 *.aab
 *.jks
 *.keystore
+mudzakaroh-keystore-info.txt
 
 # Logs & OS
 logs/
