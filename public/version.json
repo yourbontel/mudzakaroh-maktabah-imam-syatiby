@@ -1,11 +1,11 @@
 {
-  "version": "2.1.0",
-  "versionCode": 4,
+  "version": "2.1.1",
+  "versionCode": 5,
   "released_at": "2026-12-02",
   "min_native_version": "2.1.0",
   "apk_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases/latest/download/mudzakaroh-syatiby-native-release.apk",
   "release_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases",
   "bundle_url": "",
   "catalog_url": "./data/library.json",
-  "notes": "Aplikasi Android Native (Kotlin + Jetpack Compose) dengan unduh kitab .zip on-demand dan sinkronisasi cloud elmumtaz.web-id.id."
+  "notes": "Penambahan fitur Ganti Sandi/PIN Super Admin di dalam aplikasi dan penyimpanan terenkripsi ke database server."
 }

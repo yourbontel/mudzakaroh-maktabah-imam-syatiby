@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -164,13 +165,27 @@ fun ProgressScreen(
 
                 if (state.currentUser?.isAdmin == true) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { copyToClipboard("access_config.json", vm.buildAccessConfigJson()) },
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = p.goldSoft),
-                        border = BorderStroke(1.dp, p.gold.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Salin Konfigurasi Kunci (access_config.json)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { vm.openChangeAdminPinDialog() },
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = p.accentSoft),
+                            border = BorderStroke(1.dp, p.accent.copy(alpha = 0.35f)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, tint = p.accentText, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Ganti Sandi Admin", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                        }
+                        OutlinedButton(
+                            onClick = { copyToClipboard("access_config.json", vm.buildAccessConfigJson()) },
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = p.goldSoft),
+                            border = BorderStroke(1.dp, p.gold.copy(alpha = 0.35f)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Salin Kunci JSON", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
+                        }
                     }
                 }
             }
@@ -458,5 +473,75 @@ fun ProgressScreen(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
+    }
+
+    if (state.showChangeAdminPinDialog) {
+        var curPin by remember { mutableStateOf("") }
+        var newPin by remember { mutableStateOf("") }
+        var confPin by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { if (!state.changePinLoading) vm.closeChangeAdminPinDialog() },
+            containerColor = p.bgCard,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Key, contentDescription = null, tint = p.gold)
+                    Text("Ganti Sandi Super Admin", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Sandi baru akan disimpan secara terenkripsi ke database server elmumtaz.web-id.id.",
+                        fontSize = 12.sp,
+                        color = p.textMuted
+                    )
+                    OutlinedTextField(
+                        value = curPin,
+                        onValueChange = { curPin = it },
+                        label = { Text("Sandi / PIN Lama", fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPin,
+                        onValueChange = { newPin = it },
+                        label = { Text("Sandi / PIN Baru (min. 4 karakter)", fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confPin,
+                        onValueChange = { confPin = it },
+                        label = { Text("Konfirmasi Sandi Baru", fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (state.changePinError.isNotBlank()) {
+                        Text(state.changePinError, fontSize = 12.sp, color = p.errorText, fontWeight = FontWeight.Medium)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { vm.changeAdminPin(curPin, newPin, confPin) },
+                    enabled = !state.changePinLoading,
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent)
+                ) {
+                    Text(if (state.changePinLoading) "Menyimpan..." else "Simpan Sandi", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { vm.closeChangeAdminPinDialog() },
+                    enabled = !state.changePinLoading
+                ) {
+                    Text("Batal", color = p.textMuted)
+                }
+            }
+        )
     }
 }

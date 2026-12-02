@@ -142,10 +142,9 @@ fun AdminLoginDialog(
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { pin = it },
-                    label = { Text("PIN Super Admin (Demo: 1443)", fontSize = 12.sp) },
+                    label = { Text("PIN / Kata Sandi Super Admin", fontSize = 12.sp) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (errorText.isNotBlank()) {

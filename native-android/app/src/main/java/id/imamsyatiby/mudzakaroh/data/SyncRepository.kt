@@ -134,6 +134,15 @@ class SyncRepository {
         parseAccessConfig(res.optJSONObject("accessConfig"))
     }
 
+    suspend fun changeAdminPin(token: String, currentPin: String, newPin: String): String = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("currentPin", currentPin)
+            put("newPin", newPin)
+        }
+        val res = callJson("change_admin_pin", method = "POST", token = token, body = body)
+        res.optString("message", "PIN / kata sandi Super Admin berhasil diperbarui.")
+    }
+
     suspend fun fetchRemoteVersion(): VersionManifest? = withContext(Dispatchers.IO) {
         val conn = (URL("$REMOTE_VERSION_URL?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
             connectTimeout = 6000

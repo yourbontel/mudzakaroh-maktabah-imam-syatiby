@@ -49,6 +49,10 @@ data class MainUiState(
     val loginError: String = "",
     val showAdminModal: Boolean = false,
     val adminPinError: String = "",
+    val localAdminPin: String = "1443",
+    val showChangeAdminPinDialog: Boolean = false,
+    val changePinLoading: Boolean = false,
+    val changePinError: String = "",
     val screen: AppScreen = AppScreen.LIBRARY,
     val selectedCategory: String = "Semua",
     val libSearch: String = "",
@@ -763,6 +767,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(authLoading = true, adminPinError = "", loginError = "") }
             try {
                 val res = syncRepo.adminLogin(pin, _uiState.value.authToken.ifBlank { null })
+                _uiState.update { it.copy(localAdminPin = pin) }
                 applyCloudAuthSuccess(res, forceAdmin = true, closeModal = true)
                 return@launch
             } catch (e: ApiException) {
@@ -770,8 +775,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update {
                         it.copy(
                             authLoading = false,
-                            adminPinError = if (fromModal) "PIN Super Admin salah." else "",
-                            loginError = if (!fromModal) "PIN Super Admin salah." else it.loginError
+                            adminPinError = if (fromModal) "PIN / kata sandi Super Admin salah." else "",
+                            loginError = if (!fromModal) "PIN / kata sandi Super Admin salah." else it.loginError
                         )
                     }
                     return@launch
@@ -780,7 +785,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // Offline fallback
             }
 
-            if (pin == "1443") {
+            if (pin == _uiState.value.localAdminPin) {
                 _uiState.update { cur ->
                     val user = cur.currentUser?.copy(isAdmin = true) ?: UserAccount(
                         username = "ahmad",
@@ -800,11 +805,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         authLoading = false,
-                        adminPinError = if (fromModal) "PIN salah. Gunakan PIN demo: 1443" else "",
-                        loginError = if (!fromModal) "PIN salah. Gunakan PIN demo: 1443" else it.loginError
+                        adminPinError = if (fromModal) "PIN / kata sandi Super Admin salah." else "",
+                        loginError = if (!fromModal) "PIN / kata sandi Super Admin salah." else it.loginError
                     )
                 }
             }
+        }
+    }
+
+    fun openChangeAdminPinDialog() {
+        _uiState.update { it.copy(showChangeAdminPinDialog = true, changePinError = "", changePinLoading = false) }
+    }
+
+    fun closeChangeAdminPinDialog() {
+        _uiState.update { it.copy(showChangeAdminPinDialog = false, changePinError = "", changePinLoading = false) }
+    }
+
+    fun changeAdminPin(currentPinInput: String, newPinInput: String, confirmPinInput: String) {
+        val st = _uiState.value
+        if (st.currentUser?.isAdmin != true || st.changePinLoading) return
+        val curPin = currentPinInput.trim()
+        val newPin = newPinInput.trim()
+        val confPin = confirmPinInput.trim()
+
+        if (curPin.isBlank() || newPin.isBlank()) {
+            _uiState.update { it.copy(changePinError = "Kata sandi lama dan baru wajib diisi.") }
+            return
+        }
+        if (newPin.length < 4) {
+            _uiState.update { it.copy(changePinError = "Kata sandi baru minimal 4 karakter.") }
+            return
+        }
+        if (newPin != confPin) {
+            _uiState.update { it.copy(changePinError = "Konfirmasi kata sandi baru tidak cocok.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(changePinLoading = true, changePinError = "") }
+            val token = st.authToken
+            if (token.isNotBlank()) {
+                try {
+                    val msg = syncRepo.changeAdminPin(token, curPin, newPin)
+                    _uiState.update {
+                        it.copy(
+                            changePinLoading = false,
+                            showChangeAdminPinDialog = false,
+                            localAdminPin = newPin,
+                            changePinError = ""
+                        )
+                    }
+                    persistState()
+                    Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
+                    return@launch
+                } catch (e: ApiException) {
+                    _uiState.update { it.copy(changePinLoading = false, changePinError = e.message) }
+                    return@launch
+                } catch (_: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            changePinLoading = false,
+                            changePinError = "Gagal terhubung ke server elmumtaz.web-id.id. Pastikan online agar sandi tersimpan ke database."
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            // Offline fallback only when no cloud session token exists
+            if (curPin != st.localAdminPin) {
+                _uiState.update { it.copy(changePinLoading = false, changePinError = "Kata sandi lama salah.") }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    changePinLoading = false,
+                    showChangeAdminPinDialog = false,
+                    localAdminPin = newPin,
+                    changePinError = ""
+                )
+            }
+            persistState()
+            Toast.makeText(getApplication(), "Sandi Super Admin diperbarui secara lokal.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1187,6 +1269,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             put("lastSyncedUsername", st.lastSyncedUsername)
             put("syncPending", st.syncPending)
             put("lastSyncAt", st.lastSyncAt)
+            put("localAdminPin", st.localAdminPin)
 
             st.currentUser?.let { u ->
                 put("currentUser", JSONObject().apply {
@@ -1354,6 +1437,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 lastSyncedUsername = root.optString("lastSyncedUsername", ""),
                 syncPending = root.optBoolean("syncPending", false),
                 lastSyncAt = root.optString("lastSyncAt", ""),
+                localAdminPin = root.optString("localAdminPin", "1443"),
                 currentUser = user,
                 completedUnits = comp,
                 quizAnswers = qMap,

@@ -98,6 +98,15 @@ function initMysqlTables(PDO $pdo): void
           PRIMARY KEY (`id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `mudzakaroh_settings` (
+          `setting_key` VARCHAR(100) NOT NULL,
+          `setting_value` TEXT NOT NULL,
+          `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (`setting_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    ");
 }
 
 function initSqliteTables(PDO $pdo): void
@@ -145,6 +154,14 @@ function initSqliteTables(PDO $pdo): void
             id INTEGER PRIMARY KEY,
             config_json TEXT NOT NULL,
             updated_by TEXT DEFAULT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS mudzakaroh_settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT NOT NULL,
             updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
     ");

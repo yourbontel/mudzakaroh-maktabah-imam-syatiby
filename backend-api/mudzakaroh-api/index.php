@@ -96,8 +96,15 @@ function authenticateSession(PDO $pdo): ?array
     return $row;
 }
 
-function verifyAdminPin(array $config, string $pinInput): bool
+function verifyAdminPin(PDO $pdo, array $config, string $pinInput): bool
 {
+    $stmt = $pdo->prepare('SELECT setting_value FROM mudzakaroh_settings WHERE setting_key = ? LIMIT 1');
+    $stmt->execute(['admin_pin_hash']);
+    $row = $stmt->fetch();
+    if ($row && !empty($row['setting_value'])) {
+        return password_verify($pinInput, (string) $row['setting_value']);
+    }
+
     $pinHash = $config['admin_pin_hash'] ?? '';
     if ($pinHash) {
         return password_verify($pinInput, $pinHash);
@@ -252,7 +259,7 @@ switch ($action) {
     case 'admin_login': {
         $body = readJsonBody();
         $pin = trim((string) ($body['pin'] ?? ''));
-        if (!verifyAdminPin($config, $pin)) {
+        if (!verifyAdminPin($pdo, $config, $pin)) {
             respond(401, ['ok' => false, 'error' => 'PIN Super Admin salah.']);
         }
 
@@ -414,6 +421,40 @@ switch ($action) {
         respond(200, [
             'ok' => true,
             'accessConfig' => $cfg,
+        ]);
+        break;
+    }
+
+    case 'change_admin_pin': {
+        $session = authenticateSession($pdo);
+        if (!$session || (((int) $session['is_admin_session']) !== 1 && ((int) $session['is_admin']) !== 1)) {
+            respond(403, ['ok' => false, 'error' => 'Akses ditolak. Memerlukan sesi Super Admin.']);
+        }
+        $body = readJsonBody();
+        $currentPin = trim((string) ($body['currentPin'] ?? ''));
+        $newPin = trim((string) ($body['newPin'] ?? ''));
+
+        if (!verifyAdminPin($pdo, $config, $currentPin)) {
+            respond(401, ['ok' => false, 'error' => 'PIN / kata sandi Super Admin lama salah.']);
+        }
+        if (strlen($newPin) < 4 || strlen($newPin) > 64) {
+            respond(400, ['ok' => false, 'error' => 'PIN / kata sandi baru minimal 4 karakter.']);
+        }
+
+        $newHash = password_hash($newPin, PASSWORD_DEFAULT);
+        $chk = $pdo->prepare('SELECT setting_key FROM mudzakaroh_settings WHERE setting_key = ? LIMIT 1');
+        $chk->execute(['admin_pin_hash']);
+        if ($chk->fetch()) {
+            $upd = $pdo->prepare('UPDATE mudzakaroh_settings SET setting_value = ? WHERE setting_key = ?');
+            $upd->execute([$newHash, 'admin_pin_hash']);
+        } else {
+            $ins = $pdo->prepare('INSERT INTO mudzakaroh_settings (setting_key, setting_value) VALUES (?, ?)');
+            $ins->execute(['admin_pin_hash', $newHash]);
+        }
+
+        respond(200, [
+            'ok' => true,
+            'message' => 'PIN / kata sandi Super Admin berhasil diperbarui.',
         ]);
         break;
     }
