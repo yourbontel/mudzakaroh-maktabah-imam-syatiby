@@ -29,7 +29,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.1.4';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 export const SUPER_ADMIN_PIN = '1443';
 
