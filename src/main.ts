@@ -316,6 +316,7 @@ function copyFlaggedReport(): void {
 }
 
 function openAdminModal(): void {
+  if (state.currentUser && !state.isSuperAdmin) return;
   state.showAdminModal = true;
   state.adminPinInput = '';
   state.adminPinError = '';

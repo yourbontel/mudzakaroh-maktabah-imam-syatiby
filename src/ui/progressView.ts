@@ -54,7 +54,7 @@ export function renderProgress(): string {
       <div class="bg-paper border border-hairline rounded-2xl p-3.5 space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <i data-lucide="${state.isSuperAdmin ? 'shield-check' : 'shield'}" class="w-4 h-4 text-goldMuted"></i>
+            <i data-lucide="${state.isSuperAdmin ? 'shield-check' : 'graduation-cap'}" class="w-4 h-4 ${state.isSuperAdmin ? 'text-goldMuted' : 'text-emeraldDeep'}"></i>
             <div>
               <p class="text-xs font-bold text-ink">${escapeHtml(state.currentUser ? state.currentUser.name : 'Pelajar')} ${
     state.isSuperAdmin
@@ -72,7 +72,7 @@ export function renderProgress(): string {
             ${
               state.isSuperAdmin
                 ? `<button onclick="logoutSuperAdmin()" class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink">Mode Santri</button>`
-                : `<button onclick="openAdminModal()" class="px-2.5 py-1 rounded-full bg-emeraldDeep text-white text-[10px] font-semibold">Admin</button>`
+                : ''
             }
             <button onclick="logoutAccount()" class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-[#B91C1C]">Keluar</button>
           </div>

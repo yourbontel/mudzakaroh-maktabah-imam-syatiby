@@ -95,11 +95,6 @@ export function renderHeader(): void {
         <div class="flex items-center justify-between gap-2">
           <p class="text-[10px] uppercase tracking-wider font-bold text-goldMuted">Perpustakaan Digital</p>
           <div class="flex items-center gap-1.5">
-            ${
-              !state.isSuperAdmin
-                ? `<button onclick="openAdminModal()" title="Masuk Super Admin" class="p-1 rounded-full bg-paper border border-hairline text-inkMuted hover:text-goldMuted"><i data-lucide="shield" class="w-3.5 h-3.5"></i></button>`
-                : ''
-            }
             ${themeSwitcherHtml()}
           </div>
         </div>
