@@ -1,9 +1,66 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="112" fill="#0F5132"/>
-  <rect x="36" y="36" width="440" height="440" rx="88" fill="none" stroke="#B5892E" stroke-width="10" opacity="0.65"/>
-  <g fill="none" stroke="#FAF7F0" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256 168c-36-26-84-32-132-24v212c48-8 96-2 132 24 36-26 84-32 132-24V144c-48-8-96-2-132 24z"/>
-    <path d="M256 168v212"/>
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#146640"/>
+      <stop offset="100%" stop-color="#0A3922"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E5BF64"/>
+      <stop offset="50%" stop-color="#B5892E"/>
+      <stop offset="100%" stop-color="#8F691B"/>
+    </linearGradient>
+    <linearGradient id="pageLeft" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FAF7F0"/>
+      <stop offset="82%" stop-color="#F6F0E4"/>
+      <stop offset="100%" stop-color="#E2D8C0"/>
+    </linearGradient>
+    <linearGradient id="pageRight" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#E2D8C0"/>
+      <stop offset="18%" stop-color="#F6F0E4"/>
+      <stop offset="100%" stop-color="#FAF7F0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Base Rounded Square -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+
+  <!-- Inner Gold Borders -->
+  <rect x="28" y="28" width="456" height="456" rx="90" fill="none" stroke="url(#goldGrad)" stroke-width="6" opacity="0.62"/>
+  <rect x="40" y="40" width="432" height="432" rx="80" fill="none" stroke="#E5BF64" stroke-width="2" opacity="0.24"/>
+
+  <!-- 8-Pointed Islamic Star Ornament Above Book -->
+  <g transform="translate(256, 114)">
+    <rect x="-17" y="-17" width="34" height="34" rx="4" fill="none" stroke="#E5BF64" stroke-width="4.5"/>
+    <rect x="-17" y="-17" width="34" height="34" rx="4" fill="none" stroke="#E5BF64" stroke-width="4.5" transform="rotate(45)"/>
+    <circle cx="0" cy="0" r="6.5" fill="#FAF7F0"/>
   </g>
-  <path d="M168 206h52M168 250h52M292 206h52M292 250h52" stroke="#B5892E" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- Book Cover / Binding Base (Gold) -->
+  <path d="M88 188 C140 177 212 186 256 213 C300 186 372 177 424 188 L430 366 C374 353 302 360 256 386 C210 360 138 353 82 366 Z" fill="url(#goldGrad)"/>
+
+  <!-- Layered Page Edges (Depth) -->
+  <path d="M97 180 C147 170 214 178 256 205 C298 178 365 170 415 180 L418 352 C366 340 300 346 256 372 C212 346 146 340 94 352 Z" fill="#DDD2BA"/>
+
+  <!-- Open Book Pages (Left & Right) -->
+  <path d="M106 166 C155 154 216 164 256 193 L256 360 C214 331 155 325 106 338 Z" fill="url(#pageLeft)"/>
+  <path d="M406 166 C357 154 296 164 256 193 L256 360 C298 331 357 325 406 338 Z" fill="url(#pageRight)"/>
+
+  <!-- Center Spine Crease -->
+  <line x1="256" y1="193" x2="256" y2="360" stroke="#7A623C" stroke-width="3.5" opacity="0.4"/>
+
+  <!-- Stylized Text Lines on Pages -->
+  <g stroke="#B5892E" stroke-width="8.5" stroke-linecap="round" opacity="0.86">
+    <path d="M137 210 Q176 204 222 214" fill="none"/>
+    <path d="M137 240 Q176 234 222 244" fill="none"/>
+    <path d="M137 270 Q176 264 222 274" fill="none"/>
+    <path d="M137 300 Q168 295 198 301" fill="none"/>
+    <path d="M290 214 Q336 204 375 210" fill="none"/>
+    <path d="M290 244 Q336 234 375 240" fill="none"/>
+    <path d="M290 274 Q336 264 375 270" fill="none"/>
+    <path d="M314 301 Q344 295 375 300" fill="none"/>
+  </g>
+
+  <!-- Ribbon Bookmark Draping from Spine -->
+  <path d="M243 338 L269 338 L269 418 L256 403 L243 418 Z" fill="url(#goldGrad)"/>
+  <path d="M247 338 L265 338 L265 409 L256 398 L247 409 Z" fill="#E5BF64" opacity="0.45"/>
 </svg>

@@ -1,6 +1,7 @@
 package id.imamsyatiby.mudzakaroh.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,7 +12,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Login
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Shield
@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.imamsyatiby.mudzakaroh.R
 import id.imamsyatiby.mudzakaroh.model.AppTheme
 import id.imamsyatiby.mudzakaroh.ui.components.EditorialCard
 import id.imamsyatiby.mudzakaroh.ui.components.ThemeSwitcherPill
@@ -91,16 +93,13 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
+            Image(
+                painter = painterResource(id = R.drawable.app_logo),
+                contentDescription = "Logo Mudzakaroh Maktabah Imam Syatiby",
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(64.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(p.accentSoft)
-                    .border(1.dp, p.accent.copy(alpha = 0.25f), RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = p.accentText, modifier = Modifier.size(28.dp))
-            }
+            )
 
             Text(
                 text = "Mudzakaroh Maktabah Imam Syatiby",
