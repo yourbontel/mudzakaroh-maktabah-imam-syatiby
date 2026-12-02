@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Base Rounded Square -->
+    <path
+        android:fillColor="#0F5132"
+        android:pathData="M112,0 L400,0 Q512,0 512,112 L512,400 Q512,512 400,512 L112,512 Q0,512 0,400 L0,112 Q0,0 112,0 Z" />
+    <!-- Inner Gold Frame -->
+    <path
+        android:pathData="M118,28 L394,28 Q484,28 484,118 L484,394 Q484,484 394,484 L118,484 Q28,484 28,394 L28,118 Q28,28 118,28 Z"
+        android:strokeAlpha="0.65"
+        android:strokeColor="#C89D3C"
+        android:strokeWidth="6" />
+    <!-- 8-Pointed Islamic Star Ornament -->
+    <group
+        android:translateX="256"
+        android:translateY="114">
+        <path
+            android:pathData="M-13,-17 L13,-17 Q17,-17 17,-13 L17,13 Q17,17 13,17 L-13,17 Q-17,17 -17,13 L-17,-13 Q-17,-17 -13,-17 Z"
+            android:strokeColor="#E5BF64"
+            android:strokeWidth="4.5" />
+        <group android:rotation="45">
+            <path
+                android:pathData="M-13,-17 L13,-17 Q17,-17 17,-13 L17,13 Q17,17 13,17 L-13,17 Q-17,17 -17,13 L-17,-13 Q-17,-17 -13,-17 Z"
+                android:strokeColor="#E5BF64"
+                android:strokeWidth="4.5" />
+        </group>
+        <path
+            android:fillColor="#FAF7F0"
+            android:pathData="M-6.5,0 A6.5,6.5 0 1,0 6.5,0 A6.5,6.5 0 1,0 -6.5,0 Z" />
+    </group>
+    <!-- Gold Book Binding -->
+    <path
+        android:fillColor="#B5892E"
+        android:pathData="M88,188 C140,177 212,186 256,213 C300,186 372,177 424,188 L430,366 C374,353 302,360 256,386 C210,360 138,353 82,366 Z" />
+    <!-- Layered Page Edges -->
+    <path
+        android:fillColor="#DDD2BA"
+        android:pathData="M97,180 C147,170 214,178 256,205 C298,178 365,170 415,180 L418,352 C366,340 300,346 256,372 C212,346 146,340 94,352 Z" />
+    <!-- Left & Right Pages -->
+    <path
+        android:fillColor="#FAF7F0"
+        android:pathData="M106,166 C155,154 216,164 256,193 L256,360 C214,331 155,325 106,338 Z" />
+    <path
+        android:fillColor="#F5EFE2"
+        android:pathData="M406,166 C357,154 296,164 256,193 L256,360 C298,331 357,325 406,338 Z" />
+    <!-- Center Spine Crease -->
+    <path
+        android:pathData="M256,193 L256,360"
+        android:strokeAlpha="0.4"
+        android:strokeColor="#7A623C"
+        android:strokeWidth="3.5" />
+    <!-- Stylized Text Lines -->
+    <path
+        android:pathData="M137,210 Q176,204 222,214"
+        android:strokeColor="#B5892E"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5" />
+    <path
+        android:pathData="M137,240 Q176,234 222,244"
+        android:strokeColor="#B5892E"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5" />
+    <path
+        android:pathData="M137,270 Q176,264 222,274"
+        android:strokeColor="#B5892E"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5" />
+    <path
+        android:pathData="M137,300 Q168,295 198,301"
+        android:strokeColor="#B5892E"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5" />
+    <path
+        android:pathData="M290,214 Q336,204 375,210"
+        android:strokeColor="#B5892E"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5" />
+    <path
+        android:pathData="M290,244 Q336,234 375,240"
+        android:strokeColor="#B5892E"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5" />
+    <path
+        android:pathData="M290,274 Q336,264 375,270"
+        android:strokeColor="#B5892E"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5" />
+    <path
+        android:pathData="M314,301 Q344,295 375,300"
+        android:strokeColor="#B5892E"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.5" />
+    <!-- Bookmark Ribbon -->
+    <path
+        android:fillColor="#D4A94E"
+        android:pathData="M243,338 L269,338 L269,418 L256,403 L243,418 Z" />
+</vector>

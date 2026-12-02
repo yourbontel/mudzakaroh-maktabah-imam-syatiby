@@ -20,9 +20,7 @@ export function renderLoginScreen(): string {
 
       <div class="my-auto py-4 space-y-4">
         <div class="text-center space-y-1.5">
-          <div class="w-12 h-12 mx-auto rounded-2xl bg-emeraldSoft border border-emeraldDeep/20 flex items-center justify-center text-emeraldDeep">
-            <i data-lucide="book-open-check" class="w-6 h-6"></i>
-          </div>
+          <img src="./icons/icon.svg" alt="Logo Mudzakaroh Maktabah Imam Syatiby" class="w-16 h-16 mx-auto rounded-2xl shadow-sm" />
           <h1 class="text-lg font-bold text-ink leading-tight">Mudzakaroh Maktabah Imam Syatiby</h1>
           <p class="font-arabic text-sm text-goldMuted font-semibold" dir="rtl">مذاكرة مكتبة الإمام الشاطبي</p>
           <p class="text-xs text-inkMuted">${

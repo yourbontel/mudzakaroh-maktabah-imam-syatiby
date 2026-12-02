@@ -103,9 +103,12 @@ export function renderHeader(): void {
             ${themeSwitcherHtml()}
           </div>
         </div>
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <h1 class="text-base font-bold text-ink leading-tight">Mudzakaroh Maktabah Imam Syatiby</h1>
-          <span class="px-1.5 py-0.5 rounded-md bg-ivory border border-hairline text-[10px] font-semibold text-inkMuted">v${escapeHtml(state.appVersion)}</span>
+        <div class="flex items-center gap-2">
+          <img src="./icons/icon.svg" alt="Logo" class="w-7 h-7 rounded-lg shrink-0 shadow-sm" />
+          <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+            <h1 class="text-base font-bold text-ink leading-tight">Mudzakaroh Maktabah Imam Syatiby</h1>
+            <span class="px-1.5 py-0.5 rounded-md bg-ivory border border-hairline text-[10px] font-semibold text-inkMuted">v${escapeHtml(state.appVersion)}</span>
+          </div>
         </div>
         <p class="text-[11px] text-inkMuted">${
           state.currentUser
