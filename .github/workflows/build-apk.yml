@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK (Native Kotlin Compose)
 
 on:
   push:
@@ -20,19 +20,13 @@ permissions:
   contents: write
 
 jobs:
-  build-apk:
-    name: Build APK (${{ github.event.inputs.build_type || 'debug' }})
+  build-native-apk:
+    name: Build Native Android APK (${{ github.event.inputs.build_type || 'debug' }})
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "npm"
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v5
@@ -45,33 +39,21 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build web bundle & sync Capacitor Android
-        env:
-          VITE_LIBRARY_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/public/data/library.json
-          VITE_VERSION_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/public/version.json
-          VITE_API_URL: https://elmumtaz.web-id.id/mudzakaroh-api/index.php
-        run: |
-          npm run build
-          npx cap sync android
-
       - name: Prepare Gradle wrapper
         run: |
-          sed -i 's/\r$//' android/gradlew
-          chmod +x android/gradlew
+          sed -i 's/\r$//' native-android/gradlew
+          chmod +x native-android/gradlew
 
-      - name: Build Debug APK
+      - name: Build Native Debug APK
         if: ${{ (github.event.inputs.build_type || 'debug') == 'debug' || (github.event.inputs.build_type || 'debug') == 'both' || startsWith(github.ref, 'refs/tags/v') }}
-        working-directory: android
+        working-directory: native-android
         run: ./gradlew assembleDebug --no-daemon
 
       - name: Rename Debug APK
         if: ${{ (github.event.inputs.build_type || 'debug') == 'debug' || (github.event.inputs.build_type || 'debug') == 'both' || startsWith(github.ref, 'refs/tags/v') }}
         run: |
           mkdir -p release-artifacts
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/mudzakaroh-syatiby-debug.apk
+          cp native-android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/mudzakaroh-syatiby-native-debug.apk
 
       - name: Decode Release Keystore (jika secrets tersedia)
         id: keystore
@@ -84,9 +66,9 @@ jobs:
             echo "path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Release APK
+      - name: Build Native Release APK
         if: ${{ ((github.event.inputs.build_type || 'debug') == 'release' || (github.event.inputs.build_type || 'debug') == 'both' || startsWith(github.ref, 'refs/tags/v')) && steps.keystore.outputs.path != '' }}
-        working-directory: android
+        working-directory: native-android
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -95,7 +77,7 @@ jobs:
         run: |
           ./gradlew assembleRelease --no-daemon
           mkdir -p ../release-artifacts
-          cp app/build/outputs/apk/release/app-release.apk ../release-artifacts/mudzakaroh-syatiby-release.apk
+          cp app/build/outputs/apk/release/app-release.apk ../release-artifacts/mudzakaroh-syatiby-native-release.apk
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4

@@ -1,0 +1,275 @@
+package id.imamsyatiby.mudzakaroh.data
+
+import id.imamsyatiby.mudzakaroh.model.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+class ApiException(val statusCode: Int, override val message: String) : Exception(message)
+
+data class CloudAuthResult(
+    val token: String,
+    val user: UserAccount,
+    val progress: CloudProgress,
+    val accessConfig: AccessConfig
+)
+
+class SyncRepository {
+
+    companion object {
+        const val API_BASE_URL = "https://elmumtaz.web-id.id/mudzakaroh-api/index.php"
+        const val REMOTE_VERSION_URL =
+            "https://raw.githubusercontent.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/main/public/version.json"
+    }
+
+    suspend fun login(username: String, password: String): CloudAuthResult = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("username", username)
+            put("password", password)
+        }
+        val res = callJson("login", method = "POST", body = body)
+        parseAuthResponse(res)
+    }
+
+    suspend fun register(name: String, username: String, classCode: String, password: String): CloudAuthResult =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().apply {
+                put("name", name)
+                put("username", username)
+                put("classCode", classCode)
+                put("password", password)
+            }
+            val res = callJson("register", method = "POST", body = body)
+            parseAuthResponse(res)
+        }
+
+    suspend fun adminLogin(pin: String, token: String?): CloudAuthResult = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply { put("pin", pin) }
+        val res = callJson("admin_login", method = "POST", token = token, body = body)
+        parseAuthResponse(res)
+    }
+
+    suspend fun logout(token: String) = withContext(Dispatchers.IO) {
+        try {
+            callJson("logout", method = "POST", token = token)
+        } catch (_: Exception) {
+            // Ignore offline logout error
+        }
+    }
+
+    suspend fun getState(token: String): CloudAuthResult = withContext(Dispatchers.IO) {
+        val res = callJson("get_state", method = "GET", token = token)
+        parseAuthResponse(res, fallbackToken = token)
+    }
+
+    suspend fun saveProgress(token: String, progress: CloudProgress) = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("completedUnits", JSONArray(progress.completedUnits.toList()))
+            val quizObj = JSONObject()
+            for ((uk, ansMap) in progress.quizAnswers) {
+                val uObj = JSONObject()
+                for ((qIdx, optIdx) in ansMap) {
+                    uObj.put(qIdx.toString(), optIdx)
+                }
+                quizObj.put(uk, uObj)
+            }
+            put("quizAnswers", quizObj)
+
+            val bmObj = JSONObject()
+            for ((bk, item) in progress.bookmarks) {
+                bmObj.put(bk, JSONObject().apply {
+                    put("bookId", item.bookId)
+                    put("unitId", item.unitId)
+                    put("pageIdx", item.pageIdx)
+                    put("bookPage", item.bookPage)
+                    put("unitNumber", item.unitNumber)
+                    put("unitTitle", item.unitTitle)
+                    put("bookTitle", item.bookTitle)
+                    put("category", item.category)
+                    put("savedAt", item.savedAt)
+                })
+            }
+            put("bookmarks", bmObj)
+
+            val flagObj = JSONObject()
+            for ((fk, item) in progress.flaggedQuestions) {
+                flagObj.put(fk, JSONObject().apply {
+                    put("bookId", item.bookId)
+                    put("unitId", item.unitId)
+                    put("exId", item.exId)
+                    put("exIdx", item.exIdx)
+                    put("reason", item.reason)
+                    put("note", item.note)
+                    put("createdAt", item.createdAt)
+                })
+            }
+            put("flaggedQuestions", flagObj)
+            put("preferences", JSONObject())
+            put("clientUpdatedAt", System.currentTimeMillis())
+        }
+        callJson("save_progress", method = "POST", token = token, body = body)
+        Unit
+    }
+
+    suspend fun getAccessConfig(): AccessConfig = withContext(Dispatchers.IO) {
+        val res = callJson("get_access_config", method = "GET")
+        parseAccessConfig(res.optJSONObject("accessConfig"))
+    }
+
+    suspend fun saveAccessConfig(token: String, cfg: AccessConfig): AccessConfig = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("updated_at", cfg.updatedAt)
+            put("locked_books", JSONArray(cfg.lockedBooks.toList()))
+            put("locked_materials", JSONArray(cfg.lockedMaterials.toList()))
+            put("locked_quizzes", JSONArray(cfg.lockedQuizzes.toList()))
+        }
+        val res = callJson("save_access_config", method = "POST", token = token, body = body)
+        parseAccessConfig(res.optJSONObject("accessConfig"))
+    }
+
+    suspend fun fetchRemoteVersion(): VersionManifest? = withContext(Dispatchers.IO) {
+        val conn = (URL("$REMOTE_VERSION_URL?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 8000
+            requestMethod = "GET"
+        }
+        try {
+            if (conn.responseCode !in 200..299) return@withContext null
+            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val obj = JSONObject(text)
+            VersionManifest(
+                version = obj.optString("version", "2.1.0"),
+                versionCode = obj.optInt("versionCode", 1),
+                releasedAt = obj.optString("released_at", ""),
+                notes = obj.optString("notes", "")
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun callJson(
+        action: String,
+        method: String,
+        token: String? = null,
+        body: JSONObject? = null
+    ): JSONObject {
+        val url = URL("$API_BASE_URL?action=$action")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 9000
+            readTimeout = 12000
+            requestMethod = method
+            setRequestProperty("Accept", "application/json")
+            if (!token.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer $token")
+            }
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+        }
+        try {
+            if (body != null) {
+                conn.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+            val text = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val json = JSONObject(text)
+            if (code !in 200..299 || !json.optBoolean("ok", false)) {
+                throw ApiException(code, json.optString("error", "HTTP $code"))
+            }
+            return json
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun parseAuthResponse(root: JSONObject, fallbackToken: String = ""): CloudAuthResult {
+        val userObj = root.getJSONObject("user")
+        val user = UserAccount(
+            username = userObj.optString("username", ""),
+            name = userObj.optString("name", "Pelajar"),
+            classCode = userObj.optString("classCode", "Pelajar"),
+            isAdmin = userObj.optBoolean("isAdmin", false)
+        )
+        val token = root.optString("token", fallbackToken)
+        val progress = parseProgress(root.optJSONObject("progress"))
+        val access = parseAccessConfig(root.optJSONObject("accessConfig"))
+        return CloudAuthResult(token = token, user = user, progress = progress, accessConfig = access)
+    }
+
+    private fun parseProgress(obj: JSONObject?): CloudProgress {
+        if (obj == null) return CloudProgress()
+        val compArr = obj.optJSONArray("completedUnits") ?: JSONArray()
+        val completed = (0 until compArr.length()).map { compArr.getString(it) }.toSet()
+
+        val quizObj = obj.optJSONObject("quizAnswers") ?: JSONObject()
+        val quizMap = mutableMapOf<String, Map<Int, Int>>()
+        for (uk in quizObj.keys()) {
+            val inner = quizObj.optJSONObject(uk) ?: continue
+            val ansMap = mutableMapOf<Int, Int>()
+            for (k in inner.keys()) {
+                k.toIntOrNull()?.let { idx -> ansMap[idx] = inner.getInt(k) }
+            }
+            quizMap[uk] = ansMap
+        }
+
+        val bmObj = obj.optJSONObject("bookmarks") ?: JSONObject()
+        val bmMap = mutableMapOf<String, BookmarkItem>()
+        for (bk in bmObj.keys()) {
+            val it = bmObj.optJSONObject(bk) ?: continue
+            bmMap[bk] = BookmarkItem(
+                bookId = it.optString("bookId", ""),
+                unitId = it.optString("unitId", ""),
+                pageIdx = it.optInt("pageIdx", 0),
+                bookPage = it.optInt("bookPage", 1),
+                unitNumber = it.optInt("unitNumber", 1),
+                unitTitle = it.optString("unitTitle", ""),
+                bookTitle = it.optString("bookTitle", ""),
+                category = it.optString("category", ""),
+                savedAt = it.optString("savedAt", "")
+            )
+        }
+
+        val flagObj = obj.optJSONObject("flaggedQuestions") ?: JSONObject()
+        val flagMap = mutableMapOf<String, FlaggedQuestionItem>()
+        for (fk in flagObj.keys()) {
+            val it = flagObj.optJSONObject(fk) ?: continue
+            flagMap[fk] = FlaggedQuestionItem(
+                bookId = it.optString("bookId", ""),
+                unitId = it.optString("unitId", ""),
+                exId = it.optString("exId", ""),
+                exIdx = it.optInt("exIdx", 0),
+                reason = it.optString("reason", ""),
+                note = it.optString("note", ""),
+                createdAt = it.optString("createdAt", "")
+            )
+        }
+
+        return CloudProgress(
+            completedUnits = completed,
+            quizAnswers = quizMap,
+            bookmarks = bmMap,
+            flaggedQuestions = flagMap
+        )
+    }
+
+    private fun parseAccessConfig(obj: JSONObject?): AccessConfig {
+        if (obj == null) return AccessConfig()
+        val lb = obj.optJSONArray("locked_books") ?: JSONArray()
+        val lm = obj.optJSONArray("locked_materials") ?: JSONArray()
+        val lq = obj.optJSONArray("locked_quizzes") ?: JSONArray()
+        return AccessConfig(
+            updatedAt = obj.optString("updated_at", ""),
+            lockedBooks = (0 until lb.length()).map { lb.getString(it) }.toSet(),
+            lockedMaterials = (0 until lm.length()).map { lm.getString(it) }.toSet(),
+            lockedQuizzes = (0 until lq.length()).map { lq.getString(it) }.toSet()
+        )
+    }
+}

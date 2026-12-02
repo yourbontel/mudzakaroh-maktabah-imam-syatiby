@@ -13,6 +13,11 @@ android/.gradle/
 android/local.properties
 android/*.iml
 android/captures/
+native-android/app/build/
+native-android/.gradle/
+native-android/local.properties
+native-android/*.iml
+native-android/.idea/
 *.apk
 *.aab
 *.jks

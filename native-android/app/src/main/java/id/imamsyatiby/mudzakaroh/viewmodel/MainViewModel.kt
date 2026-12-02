@@ -1,0 +1,1306 @@
+package id.imamsyatiby.mudzakaroh.viewmodel
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import id.imamsyatiby.mudzakaroh.BuildConfig
+import id.imamsyatiby.mudzakaroh.data.ApiException
+import id.imamsyatiby.mudzakaroh.data.BookRepository
+import id.imamsyatiby.mudzakaroh.data.SyncRepository
+import id.imamsyatiby.mudzakaroh.model.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class BookProgressStats(
+    val completed: Int,
+    val totalUnits: Int,
+    val totalEx: Int,
+    val answered: Int,
+    val correct: Int
+)
+
+data class MainUiState(
+    val isInitializing: Boolean = true,
+    val loadError: String = "",
+    val catalog: LibraryCatalog? = null,
+    val booksData: Map<String, BookData> = emptyMap(),
+    val downloadedBooks: Set<String> = emptySet(),
+    val downloadingBookId: String? = null,
+    val downloadProgress: Int = 0,
+    val downloadError: String = "",
+    val currentUser: UserAccount? = null,
+    val authToken: String = "",
+    val lastSyncedUsername: String = "",
+    val authLoading: Boolean = false,
+    val loginError: String = "",
+    val showAdminModal: Boolean = false,
+    val adminPinError: String = "",
+    val screen: AppScreen = AppScreen.LIBRARY,
+    val selectedCategory: String = "Semua",
+    val libSearch: String = "",
+    val tocSearch: String = "",
+    val currentBookId: String = "ushul_fiqh_sulami",
+    val currentUnitId: String = "unit_01",
+    val currentPageIdx: Int = 0,
+    val expandedModules: Set<String> = setOf("mod_00"),
+    val appTheme: AppTheme = AppTheme.CREAM,
+    val readerMode: ReaderMode = ReaderMode.BILINGUAL,
+    val arabicFontSize: Int = 22,
+    val arabicFont: ArabicFontChoice = ArabicFontChoice.NASKH,
+    val showHarakat: Boolean = true,
+    val translateAllQuiz: Boolean = false,
+    val translatedQuestions: Map<String, Boolean> = emptyMap(),
+    val completedUnits: Set<String> = emptySet(),
+    val quizAnswers: Map<String, Map<Int, Int>> = emptyMap(),
+    val bookmarks: Map<String, BookmarkItem> = emptyMap(),
+    val flaggedQuestions: Map<String, FlaggedQuestionItem> = emptyMap(),
+    val accessConfig: AccessConfig = AccessConfig(),
+    val registeredStudents: List<LocalStudentCredential> = listOf(
+        LocalStudentCredential("ahmad", "1234", "Ahmad Fauzi", "Halaqah Ushul-01")
+    ),
+    val syncStatus: SyncStatus = SyncStatus.OFFLINE,
+    val syncPending: Boolean = false,
+    val lastSyncAt: String = "",
+    val syncMessage: String = "",
+    val autoUpdateEnabled: Boolean = true,
+    val appVersion: String = BuildConfig.VERSION_NAME,
+    val remoteVersion: VersionManifest? = null,
+    val updateStatus: UpdateStatus = UpdateStatus.IDLE
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val bookRepo = BookRepository(application)
+    private val syncRepo = SyncRepository()
+    private val prefs = application.getSharedPreferences("mudzakaroh_native_state_v1", Context.MODE_PRIVATE)
+
+    private val _uiState = MutableStateFlow(loadInitialState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private var syncDebounceJob: Job? = null
+
+    init {
+        initialize()
+    }
+
+    private fun initialize() {
+        viewModelScope.launch {
+            try {
+                val catalog = bookRepo.loadCatalog(preferNetwork = true)
+                val downloaded = bookRepo.listDownloadedBookIds()
+                val loadedMap = mutableMapOf<String, BookData>()
+                downloaded.forEach { bookId ->
+                    bookRepo.loadOfflineBook(bookId)?.let { loadedMap[bookId] = it }
+                }
+
+                _uiState.update { cur ->
+                    val defaultBook = if (catalog.books.any { it.bookId == cur.currentBookId }) {
+                        cur.currentBookId
+                    } else {
+                        catalog.books.firstOrNull()?.bookId ?: cur.currentBookId
+                    }
+                    cur.copy(
+                        isInitializing = false,
+                        loadError = "",
+                        catalog = catalog,
+                        downloadedBooks = loadedMap.keys,
+                        booksData = loadedMap,
+                        currentBookId = defaultBook
+                    )
+                }
+
+                val st = _uiState.value
+                if (st.currentUser != null && st.authToken.isNotBlank()) {
+                    syncProgressNow(forcePull = true)
+                } else {
+                    try {
+                        val cfg = syncRepo.getAccessConfig()
+                        _uiState.update { it.copy(accessConfig = cfg) }
+                        persistState()
+                    } catch (_: Exception) {
+                    }
+                }
+
+                if (_uiState.value.autoUpdateEnabled) {
+                    checkForAppUpdate(silent = true)
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isInitializing = false,
+                        loadError = e.message ?: "Gagal memuat perpustakaan"
+                    )
+                }
+            }
+        }
+    }
+
+    fun uKey(bookId: String, unitId: String): String = "$bookId::$unitId"
+    fun bmKey(bookId: String, unitId: String, bookPage: Int): String = "$bookId::$unitId::$bookPage"
+    fun fKey(bookId: String, unitId: String, exId: String): String = "$bookId::$unitId::$exId"
+
+    fun isBookLocked(bookId: String): Boolean {
+        val st = _uiState.value
+        if (st.currentUser?.isAdmin == true) return false
+        return st.accessConfig.lockedBooks.contains(bookId)
+    }
+
+    fun isMaterialLocked(bookId: String, unitId: String): Boolean {
+        val st = _uiState.value
+        if (st.currentUser?.isAdmin == true) return false
+        return st.accessConfig.lockedBooks.contains(bookId) ||
+            st.accessConfig.lockedMaterials.contains(uKey(bookId, unitId))
+    }
+
+    fun isQuizLocked(bookId: String, unitId: String): Boolean {
+        val st = _uiState.value
+        if (st.currentUser?.isAdmin == true) return false
+        return st.accessConfig.lockedBooks.contains(bookId) ||
+            st.accessConfig.lockedQuizzes.contains(uKey(bookId, unitId))
+    }
+
+    fun getUnitQuizStats(bookId: String, unitId: String): Triple<Int, Int, Int> {
+        val st = _uiState.value
+        val unit = st.booksData[bookId]?.units?.get(unitId) ?: return Triple(0, 0, 0)
+        val ans = st.quizAnswers[uKey(bookId, unitId)].orEmpty()
+        val total = unit.exercises.size
+        var answered = 0
+        var correct = 0
+        unit.exercises.forEachIndexed { idx, ex ->
+            val chosen = ans[idx]
+            if (chosen != null) {
+                answered++
+                if (chosen == ex.correctIndex) correct++
+            }
+        }
+        return Triple(total, answered, correct)
+    }
+
+    fun getBookStats(bookId: String): BookProgressStats {
+        val st = _uiState.value
+        val meta = st.catalog?.books?.find { it.bookId == bookId }
+        val bd = st.booksData[bookId]
+        if (bd == null) {
+            val completed = st.completedUnits.count { it.startsWith("$bookId::") }
+            return BookProgressStats(
+                completed = completed,
+                totalUnits = meta?.stats?.totalUnits ?: 0,
+                totalEx = meta?.stats?.totalExercises ?: 0,
+                answered = 0,
+                correct = 0
+            )
+        }
+        var completed = 0
+        var totalEx = 0
+        var answered = 0
+        var correct = 0
+        bd.units.keys.forEach { uid ->
+            if (st.completedUnits.contains(uKey(bookId, uid))) completed++
+            val (t, a, c) = getUnitQuizStats(bookId, uid)
+            totalEx += t
+            answered += a
+            correct += c
+        }
+        return BookProgressStats(completed, bd.units.size, totalEx, answered, correct)
+    }
+
+    fun getAllBooksStats(): BookProgressStats {
+        val books = _uiState.value.catalog?.books.orEmpty()
+        var completed = 0
+        var totalUnits = 0
+        var totalEx = 0
+        var answered = 0
+        var correct = 0
+        books.forEach { b ->
+            val s = getBookStats(b.bookId)
+            completed += s.completed
+            totalUnits += s.totalUnits
+            totalEx += s.totalEx
+            answered += s.answered
+            correct += s.correct
+        }
+        return BookProgressStats(completed, totalUnits, totalEx, answered, correct)
+    }
+
+    fun setTheme(theme: AppTheme) {
+        _uiState.update { it.copy(appTheme = theme) }
+        persistState()
+    }
+
+    fun setSelectedCategory(category: String) {
+        _uiState.update { it.copy(selectedCategory = category) }
+    }
+
+    fun setLibSearch(q: String) {
+        _uiState.update { it.copy(libSearch = q) }
+    }
+
+    fun setTocSearch(q: String) {
+        _uiState.update { it.copy(tocSearch = q) }
+    }
+
+    fun clearDownloadError() {
+        _uiState.update { it.copy(downloadError = "") }
+    }
+
+    fun switchScreen(screen: AppScreen) {
+        val st = _uiState.value
+        val resolved = if (screen == AppScreen.TOC && !st.booksData.containsKey(st.currentBookId)) {
+            AppScreen.LIBRARY
+        } else {
+            screen
+        }
+        _uiState.update { it.copy(screen = resolved) }
+    }
+
+    fun handleHardwareBack(): Boolean {
+        val st = _uiState.value
+        if (st.showAdminModal) {
+            closeAdminModal()
+            return true
+        }
+        if (st.currentUser == null) return false
+        return when (st.screen) {
+            AppScreen.READER, AppScreen.QUIZ -> {
+                switchScreen(AppScreen.TOC)
+                true
+            }
+            AppScreen.TOC, AppScreen.PROGRESS -> {
+                switchScreen(AppScreen.LIBRARY)
+                true
+            }
+            AppScreen.LIBRARY -> false
+        }
+    }
+
+    fun openBook(bookId: String) {
+        if (isBookLocked(bookId)) return
+        val st = _uiState.value
+        val meta = st.catalog?.books?.find { it.bookId == bookId } ?: return
+
+        // On-demand download: extract .zip & store offline, STAY on Library screen
+        if (!st.downloadedBooks.contains(bookId)) {
+            if (st.downloadingBookId != null) return
+            viewModelScope.launch {
+                _uiState.update {
+                    it.copy(downloadingBookId = bookId, downloadProgress = 5, downloadError = "")
+                }
+                try {
+                    val data = bookRepo.downloadAndExtractBook(meta) { pct ->
+                        _uiState.update { cur -> cur.copy(downloadProgress = pct) }
+                    }
+                    _uiState.update { cur ->
+                        cur.copy(
+                            booksData = cur.booksData + (bookId to data),
+                            downloadedBooks = cur.downloadedBooks + bookId,
+                            downloadingBookId = null,
+                            downloadProgress = 0
+                        )
+                    }
+                    persistState()
+                } catch (e: Exception) {
+                    _uiState.update { cur ->
+                        cur.copy(
+                            downloadingBookId = null,
+                            downloadProgress = 0,
+                            downloadError = "Gagal mengunduh ${meta.titleId}: ${e.message}"
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        // Open already downloaded book into TOC
+        viewModelScope.launch {
+            val existing = _uiState.value.booksData[bookId] ?: bookRepo.loadOfflineBook(bookId)
+            if (existing == null) {
+                _uiState.update { it.copy(downloadedBooks = it.downloadedBooks - bookId) }
+                persistState()
+                openBook(bookId)
+                return@launch
+            }
+            _uiState.update { cur ->
+                val validUnit = if (existing.units.containsKey(cur.currentUnitId)) {
+                    cur.currentUnitId
+                } else {
+                    existing.units.keys.sorted().firstOrNull() ?: "unit_01"
+                }
+                val firstMod = existing.toc.modules.firstOrNull()?.moduleId ?: "mod_00"
+                cur.copy(
+                    booksData = cur.booksData + (bookId to existing),
+                    currentBookId = bookId,
+                    currentUnitId = validUnit,
+                    currentPageIdx = if (validUnit == cur.currentUnitId) cur.currentPageIdx else 0,
+                    expandedModules = setOf(firstMod),
+                    tocSearch = "",
+                    screen = AppScreen.TOC
+                )
+            }
+            persistState()
+        }
+    }
+
+    fun removeOfflineBook(bookId: String) {
+        viewModelScope.launch {
+            bookRepo.deleteOfflineBook(bookId)
+            _uiState.update { cur ->
+                cur.copy(
+                    downloadedBooks = cur.downloadedBooks - bookId,
+                    booksData = cur.booksData - bookId,
+                    screen = if (cur.currentBookId == bookId && cur.screen != AppScreen.LIBRARY) AppScreen.LIBRARY else cur.screen
+                )
+            }
+            persistState()
+        }
+    }
+
+    fun toggleModule(modId: String) {
+        _uiState.update { cur ->
+            val next = cur.expandedModules.toMutableSet()
+            if (!next.add(modId)) next.remove(modId)
+            cur.copy(expandedModules = next)
+        }
+    }
+
+    fun openUnitReader(unitId: String, pageIdx: Int = 0) {
+        val st = _uiState.value
+        if (isMaterialLocked(st.currentBookId, unitId)) return
+        val unit = st.booksData[st.currentBookId]?.units?.get(unitId)
+        val maxIdx = (unit?.pages?.size ?: 1) - 1
+        _uiState.update {
+            it.copy(
+                currentUnitId = unitId,
+                currentPageIdx = pageIdx.coerceIn(0, maxIdx.coerceAtLeast(0)),
+                screen = AppScreen.READER
+            )
+        }
+        persistState()
+    }
+
+    fun openUnitQuiz(unitId: String) {
+        val st = _uiState.value
+        if (isQuizLocked(st.currentBookId, unitId)) return
+        _uiState.update {
+            it.copy(
+                currentUnitId = unitId,
+                screen = AppScreen.QUIZ
+            )
+        }
+        persistState()
+    }
+
+    fun openBookmark(bm: BookmarkItem) {
+        if (isMaterialLocked(bm.bookId, bm.unitId)) return
+        viewModelScope.launch {
+            val st = _uiState.value
+            val bd = st.booksData[bm.bookId] ?: bookRepo.loadOfflineBook(bm.bookId)
+            if (bd == null) {
+                switchScreen(AppScreen.LIBRARY)
+                openBook(bm.bookId)
+                return@launch
+            }
+            _uiState.update { cur ->
+                cur.copy(
+                    booksData = cur.booksData + (bm.bookId to bd),
+                    downloadedBooks = cur.downloadedBooks + bm.bookId,
+                    currentBookId = bm.bookId,
+                    currentUnitId = bm.unitId,
+                    currentPageIdx = bm.pageIdx.coerceAtLeast(0),
+                    screen = AppScreen.READER
+                )
+            }
+            persistState()
+        }
+    }
+
+    fun jumpToFlaggedQuestion(item: FlaggedQuestionItem) {
+        if (isQuizLocked(item.bookId, item.unitId)) return
+        viewModelScope.launch {
+            val st = _uiState.value
+            val bd = st.booksData[item.bookId] ?: bookRepo.loadOfflineBook(item.bookId)
+            if (bd == null) {
+                switchScreen(AppScreen.LIBRARY)
+                openBook(item.bookId)
+                return@launch
+            }
+            _uiState.update { cur ->
+                cur.copy(
+                    booksData = cur.booksData + (item.bookId to bd),
+                    downloadedBooks = cur.downloadedBooks + item.bookId,
+                    currentBookId = item.bookId,
+                    currentUnitId = item.unitId,
+                    screen = AppScreen.QUIZ
+                )
+            }
+            persistState()
+        }
+    }
+
+    fun jumpToBookPage(bookPage: Int) {
+        val st = _uiState.value
+        val unit = st.booksData[st.currentBookId]?.units?.get(st.currentUnitId) ?: return
+        val idx = unit.pages.indexOfFirst { it.bookPage >= bookPage }
+        if (idx >= 0) {
+            _uiState.update { it.copy(currentPageIdx = idx) }
+            persistState()
+        }
+    }
+
+    fun changePage(delta: Int) {
+        val st = _uiState.value
+        val unit = st.booksData[st.currentBookId]?.units?.get(st.currentUnitId) ?: return
+        val next = st.currentPageIdx + delta
+        if (next in unit.pages.indices) {
+            _uiState.update { it.copy(currentPageIdx = next) }
+            persistState()
+        }
+    }
+
+    fun setReaderMode(mode: ReaderMode) {
+        _uiState.update { it.copy(readerMode = mode) }
+        persistState()
+    }
+
+    fun adjustFontSize(delta: Int) {
+        _uiState.update { cur ->
+            cur.copy(arabicFontSize = (cur.arabicFontSize + delta).coerceIn(17, 30))
+        }
+        persistState()
+    }
+
+    fun setArabicFont(font: ArabicFontChoice) {
+        _uiState.update { it.copy(arabicFont = font) }
+        persistState()
+    }
+
+    fun toggleHarakat() {
+        _uiState.update { it.copy(showHarakat = !it.showHarakat) }
+        persistState()
+    }
+
+    fun togglePageBookmark() {
+        val st = _uiState.value
+        val meta = st.catalog?.books?.find { it.bookId == st.currentBookId } ?: return
+        val unit = st.booksData[st.currentBookId]?.units?.get(st.currentUnitId) ?: return
+        val page = unit.pages.getOrNull(st.currentPageIdx) ?: return
+        val key = bmKey(st.currentBookId, unit.unitId, page.bookPage)
+        val next = st.bookmarks.toMutableMap()
+        if (next.containsKey(key)) {
+            next.remove(key)
+        } else {
+            next[key] = BookmarkItem(
+                bookId = st.currentBookId,
+                unitId = unit.unitId,
+                pageIdx = st.currentPageIdx,
+                bookPage = page.bookPage,
+                unitNumber = unit.unitNumber,
+                unitTitle = unit.titleId,
+                bookTitle = meta.titleId,
+                category = meta.category,
+                savedAt = todayIso()
+            )
+        }
+        _uiState.update { it.copy(bookmarks = next) }
+        scheduleCloudSync()
+    }
+
+    fun removeBookmark(key: String) {
+        _uiState.update { cur -> cur.copy(bookmarks = cur.bookmarks - key) }
+        scheduleCloudSync()
+    }
+
+    fun toggleUnitComplete(unitId: String) {
+        val st = _uiState.value
+        val key = uKey(st.currentBookId, unitId)
+        val next = st.completedUnits.toMutableSet()
+        if (!next.add(key)) next.remove(key)
+        _uiState.update { it.copy(completedUnits = next) }
+        scheduleCloudSync()
+    }
+
+    fun answerQuiz(unitId: String, exIdx: Int, optIdx: Int) {
+        val st = _uiState.value
+        val key = uKey(st.currentBookId, unitId)
+        val existingUnitAns = st.quizAnswers[key].orEmpty()
+        if (existingUnitAns.containsKey(exIdx)) return
+        val updatedUnitAns = existingUnitAns + (exIdx to optIdx)
+        _uiState.update { cur -> cur.copy(quizAnswers = cur.quizAnswers + (key to updatedUnitAns)) }
+        scheduleCloudSync()
+    }
+
+    fun toggleQuestionTranslation(unitId: String, exIdx: Int) {
+        val st = _uiState.value
+        val key = "${st.currentBookId}::${unitId}_$exIdx"
+        val currentShown = if (st.translateAllQuiz) st.translatedQuestions[key] != false else st.translatedQuestions[key] == true
+        _uiState.update { cur ->
+            cur.copy(translatedQuestions = cur.translatedQuestions + (key to !currentShown))
+        }
+    }
+
+    fun toggleTranslateAll() {
+        _uiState.update { cur ->
+            cur.copy(translateAllQuiz = !cur.translateAllQuiz, translatedQuestions = emptyMap())
+        }
+        persistState()
+    }
+
+    fun resetUnitQuiz(unitId: String) {
+        val key = uKey(_uiState.value.currentBookId, unitId)
+        _uiState.update { cur -> cur.copy(quizAnswers = cur.quizAnswers - key) }
+        scheduleCloudSync()
+    }
+
+    fun getNextUnitId(unitId: String): String? {
+        val st = _uiState.value
+        val ids = st.booksData[st.currentBookId]?.units?.keys?.sorted() ?: return null
+        val idx = ids.indexOf(unitId)
+        return if (idx >= 0 && idx < ids.size - 1) ids[idx + 1] else null
+    }
+
+    fun saveQuestionFlag(bookId: String, unitId: String, exId: String, exIdx: Int, reason: String, note: String) {
+        val key = fKey(bookId, unitId, exId)
+        val item = FlaggedQuestionItem(
+            bookId = bookId,
+            unitId = unitId,
+            exId = exId,
+            exIdx = exIdx,
+            reason = reason,
+            note = note.trim(),
+            createdAt = todayIso()
+        )
+        _uiState.update { cur -> cur.copy(flaggedQuestions = cur.flaggedQuestions + (key to item)) }
+        scheduleCloudSync()
+    }
+
+    fun removeQuestionFlag(key: String) {
+        _uiState.update { cur -> cur.copy(flaggedQuestions = cur.flaggedQuestions - key) }
+        scheduleCloudSync()
+    }
+
+    fun buildFlaggedReportText(): String {
+        val st = _uiState.value
+        val lines = mutableListOf("Laporan Koreksi Soal — Mudzakaroh Maktabah Imam Syatiby", "")
+        st.flaggedQuestions.values.forEachIndexed { idx, it ->
+            val bm = st.catalog?.books?.find { b -> b.bookId == it.bookId }
+            val u = st.booksData[it.bookId]?.units?.get(it.unitId)
+            val bTitle = bm?.titleId ?: it.bookId
+            val uLabel = if (u != null) "Unit ${u.unitNumber}" else it.unitId
+            val notePart = if (it.note.isNotBlank()) " — ${it.note}" else ""
+            lines.add("${idx + 1}. [$bTitle • $uLabel • Soal #${it.exIdx + 1} (${it.exId})] ${it.reason}$notePart")
+        }
+        return lines.joinToString("\n")
+    }
+
+    fun buildAccessConfigJson(): String {
+        val cfg = _uiState.value.accessConfig
+        return JSONObject().apply {
+            put("updated_at", todayIso())
+            put("locked_books", JSONArray(cfg.lockedBooks.toList()))
+            put("locked_materials", JSONArray(cfg.lockedMaterials.toList()))
+            put("locked_quizzes", JSONArray(cfg.lockedQuizzes.toList()))
+        }.toString(2)
+    }
+
+    fun loginStudent(usernameInput: String, passwordInput: String, useDemo: Boolean = false) {
+        if (_uiState.value.authLoading) return
+        val uname = if (useDemo) "ahmad" else usernameInput.trim().lowercase()
+        val pass = if (useDemo) "1234" else passwordInput.trim()
+
+        if (uname.isBlank() || pass.isBlank()) {
+            _uiState.update { it.copy(loginError = "Masukkan username/email dan kata sandi.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(authLoading = true, loginError = "") }
+            try {
+                val res = syncRepo.login(uname, pass)
+                val shouldPush = applyCloudAuthSuccess(res)
+                if (shouldPush) syncProgressNow(forcePull = false)
+                return@launch
+            } catch (e: ApiException) {
+                if (e.statusCode in listOf(400, 401)) {
+                    _uiState.update { it.copy(authLoading = false, loginError = e.message) }
+                    return@launch
+                }
+            } catch (_: Exception) {
+                // Offline fallback
+            }
+
+            val st = _uiState.value
+            val found = st.registeredStudents.find { it.username.equals(uname, ignoreCase = true) && it.password == pass }
+            if (found == null) {
+                _uiState.update {
+                    it.copy(
+                        authLoading = false,
+                        loginError = "Akun belum terdaftar atau kata sandi salah. Silakan daftar akun baru atau coba Akun Demo (ahmad / 1234)."
+                    )
+                }
+                return@launch
+            }
+
+            val sameUser = st.lastSyncedUsername.isBlank() || st.lastSyncedUsername == found.username
+            _uiState.update { cur ->
+                cur.copy(
+                    authLoading = false,
+                    authToken = "",
+                    currentUser = UserAccount(found.username, found.name, found.classCode, isAdmin = false),
+                    lastSyncedUsername = found.username,
+                    completedUnits = if (sameUser) cur.completedUnits else emptySet(),
+                    quizAnswers = if (sameUser) cur.quizAnswers else emptyMap(),
+                    bookmarks = if (sameUser) cur.bookmarks else emptyMap(),
+                    flaggedQuestions = if (sameUser) cur.flaggedQuestions else emptyMap(),
+                    syncStatus = SyncStatus.OFFLINE,
+                    screen = AppScreen.LIBRARY
+                )
+            }
+            persistState()
+        }
+    }
+
+    fun registerStudent(nameInput: String, usernameInput: String, classInput: String, passwordInput: String) {
+        if (_uiState.value.authLoading) return
+        val name = nameInput.trim()
+        val uname = usernameInput.trim().lowercase()
+        val cls = classInput.trim().ifBlank { "Pelajar Umum" }
+        val pass = passwordInput.trim()
+
+        if (name.isBlank() || uname.isBlank() || pass.isBlank()) {
+            _uiState.update { it.copy(loginError = "Nama lengkap, username/email, dan kata sandi wajib diisi.") }
+            return
+        }
+        if (pass.length < 4) {
+            _uiState.update { it.copy(loginError = "Kata sandi minimal 4 karakter.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(authLoading = true, loginError = "") }
+            try {
+                val res = syncRepo.register(name, uname, cls, pass)
+                _uiState.update { cur ->
+                    val nextCreds = if (cur.registeredStudents.any { it.username.equals(uname, true) }) {
+                        cur.registeredStudents
+                    } else {
+                        cur.registeredStudents + LocalStudentCredential(uname, pass, name, cls)
+                    }
+                    cur.copy(registeredStudents = nextCreds)
+                }
+                applyCloudAuthSuccess(res)
+                return@launch
+            } catch (e: ApiException) {
+                if (e.statusCode in listOf(400, 409)) {
+                    _uiState.update { it.copy(authLoading = false, loginError = e.message) }
+                    return@launch
+                }
+            } catch (_: Exception) {
+                // Offline fallback
+            }
+
+            if (_uiState.value.registeredStudents.any { it.username.equals(uname, true) }) {
+                _uiState.update {
+                    it.copy(authLoading = false, loginError = "Username/email ini sudah terdaftar.")
+                }
+                return@launch
+            }
+
+            _uiState.update { cur ->
+                cur.copy(
+                    authLoading = false,
+                    authToken = "",
+                    registeredStudents = cur.registeredStudents + LocalStudentCredential(uname, pass, name, cls),
+                    currentUser = UserAccount(uname, name, cls, isAdmin = false),
+                    lastSyncedUsername = uname,
+                    completedUnits = emptySet(),
+                    quizAnswers = emptyMap(),
+                    bookmarks = emptyMap(),
+                    flaggedQuestions = emptyMap(),
+                    syncStatus = SyncStatus.OFFLINE,
+                    screen = AppScreen.LIBRARY
+                )
+            }
+            persistState()
+        }
+    }
+
+    fun openAdminModal() {
+        _uiState.update { it.copy(showAdminModal = true, adminPinError = "") }
+    }
+
+    fun closeAdminModal() {
+        _uiState.update { it.copy(showAdminModal = false, adminPinError = "") }
+    }
+
+    fun loginAdmin(pinInput: String, fromModal: Boolean) {
+        if (_uiState.value.authLoading) return
+        val pin = pinInput.trim()
+        if (pin.isBlank()) {
+            _uiState.update {
+                if (fromModal) it.copy(adminPinError = "Masukkan PIN Super Admin.")
+                else it.copy(loginError = "Masukkan PIN Super Admin.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(authLoading = true, adminPinError = "", loginError = "") }
+            try {
+                val res = syncRepo.adminLogin(pin, _uiState.value.authToken.ifBlank { null })
+                applyCloudAuthSuccess(res, forceAdmin = true, closeModal = true)
+                return@launch
+            } catch (e: ApiException) {
+                if (e.statusCode == 401) {
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            adminPinError = if (fromModal) "PIN Super Admin salah." else "",
+                            loginError = if (!fromModal) "PIN Super Admin salah." else it.loginError
+                        )
+                    }
+                    return@launch
+                }
+            } catch (_: Exception) {
+                // Offline fallback
+            }
+
+            if (pin == "1443") {
+                _uiState.update { cur ->
+                    val user = cur.currentUser?.copy(isAdmin = true) ?: UserAccount(
+                        username = "ahmad",
+                        name = "Ahmad Fauzi",
+                        classCode = "Halaqah Ushul-01",
+                        isAdmin = true
+                    )
+                    cur.copy(
+                        authLoading = false,
+                        currentUser = user,
+                        showAdminModal = false,
+                        screen = if (fromModal) cur.screen else AppScreen.LIBRARY
+                    )
+                }
+                persistState()
+            } else {
+                _uiState.update {
+                    it.copy(
+                        authLoading = false,
+                        adminPinError = if (fromModal) "PIN salah. Gunakan PIN demo: 1443" else "",
+                        loginError = if (!fromModal) "PIN salah. Gunakan PIN demo: 1443" else it.loginError
+                    )
+                }
+            }
+        }
+    }
+
+    fun logoutSuperAdmin() {
+        _uiState.update { cur ->
+            cur.copy(currentUser = cur.currentUser?.copy(isAdmin = false))
+        }
+        persistState()
+    }
+
+    fun logoutAccount() {
+        val token = _uiState.value.authToken
+        if (token.isNotBlank()) {
+            viewModelScope.launch { syncRepo.logout(token) }
+        }
+        _uiState.update {
+            it.copy(
+                authToken = "",
+                currentUser = null,
+                loginError = "",
+                syncStatus = SyncStatus.OFFLINE
+            )
+        }
+        persistState()
+    }
+
+    fun toggleBookLock(bookId: String) {
+        if (_uiState.value.currentUser?.isAdmin != true) return
+        _uiState.update { cur ->
+            val next = cur.accessConfig.lockedBooks.toMutableSet()
+            if (!next.add(bookId)) next.remove(bookId)
+            cur.copy(accessConfig = cur.accessConfig.copy(lockedBooks = next))
+        }
+        pushAccessConfig()
+    }
+
+    fun toggleMaterialLock(bookId: String, unitId: String) {
+        if (_uiState.value.currentUser?.isAdmin != true) return
+        val k = uKey(bookId, unitId)
+        _uiState.update { cur ->
+            val next = cur.accessConfig.lockedMaterials.toMutableSet()
+            if (!next.add(k)) next.remove(k)
+            cur.copy(accessConfig = cur.accessConfig.copy(lockedMaterials = next))
+        }
+        pushAccessConfig()
+    }
+
+    fun toggleQuizLock(bookId: String, unitId: String) {
+        if (_uiState.value.currentUser?.isAdmin != true) return
+        val k = uKey(bookId, unitId)
+        _uiState.update { cur ->
+            val next = cur.accessConfig.lockedQuizzes.toMutableSet()
+            if (!next.add(k)) next.remove(k)
+            cur.copy(accessConfig = cur.accessConfig.copy(lockedQuizzes = next))
+        }
+        pushAccessConfig()
+    }
+
+    fun toggleModuleLock(bookId: String, modId: String) {
+        if (_uiState.value.currentUser?.isAdmin != true) return
+        val mod = _uiState.value.booksData[bookId]?.toc?.modules?.find { it.moduleId == modId } ?: return
+        _uiState.update { cur ->
+            val mats = cur.accessConfig.lockedMaterials.toMutableSet()
+            val quizzes = cur.accessConfig.lockedQuizzes.toMutableSet()
+            val allLocked = mod.units.all {
+                val k = uKey(bookId, it.unitId)
+                mats.contains(k) && quizzes.contains(k)
+            }
+            mod.units.forEach {
+                val k = uKey(bookId, it.unitId)
+                if (allLocked) {
+                    mats.remove(k)
+                    quizzes.remove(k)
+                } else {
+                    mats.add(k)
+                    quizzes.add(k)
+                }
+            }
+            cur.copy(accessConfig = cur.accessConfig.copy(lockedMaterials = mats, lockedQuizzes = quizzes))
+        }
+        pushAccessConfig()
+    }
+
+    private fun pushAccessConfig() {
+        persistState()
+        val st = _uiState.value
+        if (st.authToken.isBlank()) return
+        viewModelScope.launch {
+            try {
+                syncRepo.saveAccessConfig(st.authToken, st.accessConfig.copy(updatedAt = todayIso()))
+                _uiState.update { it.copy(syncStatus = SyncStatus.SYNCED, lastSyncAt = nowTime()) }
+                persistState()
+            } catch (_: Exception) {
+                _uiState.update { it.copy(syncStatus = SyncStatus.OFFLINE) }
+            }
+        }
+    }
+
+    fun resetAllProgress() {
+        _uiState.update {
+            it.copy(completedUnits = emptySet(), quizAnswers = emptyMap())
+        }
+        scheduleCloudSync()
+    }
+
+    fun toggleAutoUpdate() {
+        _uiState.update { it.copy(autoUpdateEnabled = !it.autoUpdateEnabled) }
+        persistState()
+    }
+
+    fun checkForAppUpdate(silent: Boolean = false) {
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(updateStatus = UpdateStatus.CHECKING) }
+            }
+            val latestCatalog = try {
+                bookRepo.loadCatalog(preferNetwork = true)
+            } catch (_: Exception) {
+                null
+            }
+            val remote = syncRepo.fetchRemoteVersion()
+            _uiState.update { cur ->
+                val isNewer = remote != null && compareSemver(remote.version, cur.appVersion) > 0
+                cur.copy(
+                    catalog = latestCatalog ?: cur.catalog,
+                    remoteVersion = remote,
+                    updateStatus = when {
+                        isNewer -> UpdateStatus.AVAILABLE
+                        !silent -> UpdateStatus.UP_TO_DATE
+                        else -> cur.updateStatus
+                    }
+                )
+            }
+        }
+    }
+
+    fun syncProgressNow(forcePull: Boolean = false) {
+        val st = _uiState.value
+        if (st.currentUser == null || st.authToken.isBlank()) {
+            _uiState.update {
+                it.copy(syncStatus = SyncStatus.OFFLINE, syncMessage = "Belum masuk sesi cloud (mode lokal).")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(syncStatus = SyncStatus.SYNCING, syncMessage = "") }
+            try {
+                val cur = _uiState.value
+                if (forcePull && !cur.syncPending) {
+                    val res = syncRepo.getState(cur.authToken)
+                    applyCloudAuthSuccess(res, switchToLibrary = false)
+                } else {
+                    syncRepo.saveProgress(
+                        cur.authToken,
+                        CloudProgress(
+                            completedUnits = cur.completedUnits,
+                            quizAnswers = cur.quizAnswers,
+                            bookmarks = cur.bookmarks,
+                            flaggedQuestions = cur.flaggedQuestions
+                        )
+                    )
+                    if (forcePull) {
+                        val cfg = try { syncRepo.getAccessConfig() } catch (_: Exception) { null }
+                        if (cfg != null) _uiState.update { it.copy(accessConfig = cfg) }
+                    }
+                    _uiState.update {
+                        it.copy(syncPending = false, syncStatus = SyncStatus.SYNCED, lastSyncAt = nowTime(), syncMessage = "")
+                    }
+                    persistState()
+                }
+            } catch (e: ApiException) {
+                if (e.statusCode == 401) {
+                    _uiState.update {
+                        it.copy(
+                            authToken = "",
+                            syncStatus = SyncStatus.ERROR,
+                            syncMessage = "Sesi cloud berakhir. Silakan keluar & masuk ulang."
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(syncStatus = SyncStatus.OFFLINE, syncMessage = "Menunggu koneksi ke elmumtaz.web-id.id.")
+                    }
+                }
+                persistState()
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(syncStatus = SyncStatus.OFFLINE, syncMessage = "Menunggu koneksi ke elmumtaz.web-id.id.")
+                }
+            }
+        }
+    }
+
+    private fun scheduleCloudSync() {
+        _uiState.update { it.copy(syncPending = true) }
+        persistState()
+        val st = _uiState.value
+        if (st.authToken.isBlank() || st.currentUser == null) {
+            _uiState.update { it.copy(syncStatus = SyncStatus.OFFLINE) }
+            return
+        }
+        syncDebounceJob?.cancel()
+        syncDebounceJob = viewModelScope.launch {
+            delay(650)
+            syncProgressNow(forcePull = false)
+        }
+    }
+
+    private fun applyCloudAuthSuccess(
+        res: id.imamsyatiby.mudzakaroh.data.CloudAuthResult,
+        forceAdmin: Boolean = false,
+        closeModal: Boolean = false,
+        switchToLibrary: Boolean = true
+    ): Boolean {
+        val st = _uiState.value
+        val sameUser = st.lastSyncedUsername == res.user.username
+        var hasLocalExtra = false
+
+        val mergedCompleted: Set<String>
+        val mergedQuiz: Map<String, Map<Int, Int>>
+        val mergedBm: Map<String, BookmarkItem>
+        val mergedFlags: Map<String, FlaggedQuestionItem>
+
+        if (!sameUser) {
+            mergedCompleted = res.progress.completedUnits
+            mergedQuiz = res.progress.quizAnswers
+            mergedBm = res.progress.bookmarks
+            mergedFlags = res.progress.flaggedQuestions
+        } else {
+            val comp = res.progress.completedUnits.toMutableSet()
+            st.completedUnits.forEach {
+                if (!comp.contains(it)) hasLocalExtra = true
+                comp.add(it)
+            }
+            mergedCompleted = comp
+
+            val qMap = res.progress.quizAnswers.mapValues { it.value.toMutableMap() }.toMutableMap()
+            st.quizAnswers.forEach { (uk, ans) ->
+                val inner = qMap.getOrPut(uk) { mutableMapOf() }
+                ans.forEach { (qIdx, optIdx) ->
+                    if (!inner.containsKey(qIdx)) {
+                        inner[qIdx] = optIdx
+                        hasLocalExtra = true
+                    }
+                }
+            }
+            mergedQuiz = qMap
+
+            val bmMap = res.progress.bookmarks.toMutableMap()
+            st.bookmarks.forEach { (k, v) ->
+                if (!bmMap.containsKey(k)) {
+                    bmMap[k] = v
+                    hasLocalExtra = true
+                }
+            }
+            mergedBm = bmMap
+
+            val flMap = res.progress.flaggedQuestions.toMutableMap()
+            st.flaggedQuestions.forEach { (k, v) ->
+                if (!flMap.containsKey(k)) {
+                    flMap[k] = v
+                    hasLocalExtra = true
+                }
+            }
+            mergedFlags = flMap
+        }
+
+        val shouldPush = hasLocalExtra || st.syncPending
+        _uiState.update { cur ->
+            cur.copy(
+                authLoading = false,
+                authToken = res.token,
+                currentUser = res.user.copy(isAdmin = forceAdmin || res.user.isAdmin),
+                lastSyncedUsername = res.user.username,
+                accessConfig = res.accessConfig,
+                completedUnits = mergedCompleted,
+                quizAnswers = mergedQuiz,
+                bookmarks = mergedBm,
+                flaggedQuestions = mergedFlags,
+                syncStatus = SyncStatus.SYNCED,
+                syncPending = shouldPush,
+                lastSyncAt = nowTime(),
+                syncMessage = "",
+                showAdminModal = if (closeModal) false else cur.showAdminModal,
+                screen = if (switchToLibrary && !closeModal) AppScreen.LIBRARY else cur.screen
+            )
+        }
+        persistState()
+        return shouldPush
+    }
+
+    private fun compareSemver(a: String, b: String): Int {
+        val pa = a.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
+        val pb = b.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
+        val len = maxOf(pa.size, pb.size)
+        for (i in 0 until len) {
+            val da = pa.getOrElse(i) { 0 }
+            val db = pb.getOrElse(i) { 0 }
+            if (da != db) return da.compareTo(db)
+        }
+        return 0
+    }
+
+    private fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    private fun nowTime(): String = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+
+    private fun persistState() {
+        val st = _uiState.value
+        val root = JSONObject().apply {
+            put("currentBookId", st.currentBookId)
+            put("currentUnitId", st.currentUnitId)
+            put("currentPageIdx", st.currentPageIdx)
+            put("appTheme", st.appTheme.name)
+            put("readerMode", st.readerMode.name)
+            put("arabicFontSize", st.arabicFontSize)
+            put("arabicFont", st.arabicFont.name)
+            put("showHarakat", st.showHarakat)
+            put("translateAllQuiz", st.translateAllQuiz)
+            put("autoUpdateEnabled", st.autoUpdateEnabled)
+            put("authToken", st.authToken)
+            put("lastSyncedUsername", st.lastSyncedUsername)
+            put("syncPending", st.syncPending)
+            put("lastSyncAt", st.lastSyncAt)
+
+            st.currentUser?.let { u ->
+                put("currentUser", JSONObject().apply {
+                    put("username", u.username)
+                    put("name", u.name)
+                    put("classCode", u.classCode)
+                    put("isAdmin", u.isAdmin)
+                })
+            }
+
+            put("completedUnits", JSONArray(st.completedUnits.toList()))
+            val qObj = JSONObject()
+            st.quizAnswers.forEach { (uk, inner) ->
+                val iObj = JSONObject()
+                inner.forEach { (qIdx, optIdx) -> iObj.put(qIdx.toString(), optIdx) }
+                qObj.put(uk, iObj)
+            }
+            put("quizAnswers", qObj)
+
+            val bmObj = JSONObject()
+            st.bookmarks.forEach { (k, b) ->
+                bmObj.put(k, JSONObject().apply {
+                    put("bookId", b.bookId)
+                    put("unitId", b.unitId)
+                    put("pageIdx", b.pageIdx)
+                    put("bookPage", b.bookPage)
+                    put("unitNumber", b.unitNumber)
+                    put("unitTitle", b.unitTitle)
+                    put("bookTitle", b.bookTitle)
+                    put("category", b.category)
+                    put("savedAt", b.savedAt)
+                })
+            }
+            put("bookmarks", bmObj)
+
+            val flObj = JSONObject()
+            st.flaggedQuestions.forEach { (k, f) ->
+                flObj.put(k, JSONObject().apply {
+                    put("bookId", f.bookId)
+                    put("unitId", f.unitId)
+                    put("exId", f.exId)
+                    put("exIdx", f.exIdx)
+                    put("reason", f.reason)
+                    put("note", f.note)
+                    put("createdAt", f.createdAt)
+                })
+            }
+            put("flaggedQuestions", flObj)
+
+            put("accessConfig", JSONObject().apply {
+                put("lockedBooks", JSONArray(st.accessConfig.lockedBooks.toList()))
+                put("lockedMaterials", JSONArray(st.accessConfig.lockedMaterials.toList()))
+                put("lockedQuizzes", JSONArray(st.accessConfig.lockedQuizzes.toList()))
+            })
+
+            val stuArr = JSONArray()
+            st.registeredStudents.forEach { s ->
+                stuArr.put(JSONObject().apply {
+                    put("username", s.username)
+                    put("password", s.password)
+                    put("name", s.name)
+                    put("classCode", s.classCode)
+                })
+            }
+            put("registeredStudents", stuArr)
+        }
+        prefs.edit().putString("state_json", root.toString()).apply()
+    }
+
+    private fun loadInitialState(): MainUiState {
+        val raw = prefs.getString("state_json", null) ?: return MainUiState()
+        return try {
+            val root = JSONObject(raw)
+            val userObj = root.optJSONObject("currentUser")
+            val user = userObj?.let {
+                UserAccount(
+                    username = it.optString("username", ""),
+                    name = it.optString("name", "Pelajar"),
+                    classCode = it.optString("classCode", "Pelajar"),
+                    isAdmin = it.optBoolean("isAdmin", false)
+                )
+            }
+
+            val compArr = root.optJSONArray("completedUnits") ?: JSONArray()
+            val comp = (0 until compArr.length()).map { compArr.getString(it) }.toSet()
+
+            val qObj = root.optJSONObject("quizAnswers") ?: JSONObject()
+            val qMap = mutableMapOf<String, Map<Int, Int>>()
+            for (uk in qObj.keys()) {
+                val inner = qObj.optJSONObject(uk) ?: continue
+                val m = mutableMapOf<Int, Int>()
+                for (k in inner.keys()) k.toIntOrNull()?.let { idx -> m[idx] = inner.getInt(k) }
+                qMap[uk] = m
+            }
+
+            val bmObj = root.optJSONObject("bookmarks") ?: JSONObject()
+            val bmMap = mutableMapOf<String, BookmarkItem>()
+            for (k in bmObj.keys()) {
+                val it = bmObj.optJSONObject(k) ?: continue
+                bmMap[k] = BookmarkItem(
+                    bookId = it.optString("bookId", ""),
+                    unitId = it.optString("unitId", ""),
+                    pageIdx = it.optInt("pageIdx", 0),
+                    bookPage = it.optInt("bookPage", 1),
+                    unitNumber = it.optInt("unitNumber", 1),
+                    unitTitle = it.optString("unitTitle", ""),
+                    bookTitle = it.optString("bookTitle", ""),
+                    category = it.optString("category", ""),
+                    savedAt = it.optString("savedAt", "")
+                )
+            }
+
+            val flObj = root.optJSONObject("flaggedQuestions") ?: JSONObject()
+            val flMap = mutableMapOf<String, FlaggedQuestionItem>()
+            for (k in flObj.keys()) {
+                val it = flObj.optJSONObject(k) ?: continue
+                flMap[k] = FlaggedQuestionItem(
+                    bookId = it.optString("bookId", ""),
+                    unitId = it.optString("unitId", ""),
+                    exId = it.optString("exId", ""),
+                    exIdx = it.optInt("exIdx", 0),
+                    reason = it.optString("reason", ""),
+                    note = it.optString("note", ""),
+                    createdAt = it.optString("createdAt", "")
+                )
+            }
+
+            val acObj = root.optJSONObject("accessConfig") ?: JSONObject()
+            val lb = acObj.optJSONArray("lockedBooks") ?: JSONArray()
+            val lm = acObj.optJSONArray("lockedMaterials") ?: JSONArray()
+            val lq = acObj.optJSONArray("lockedQuizzes") ?: JSONArray()
+            val access = AccessConfig(
+                lockedBooks = (0 until lb.length()).map { lb.getString(it) }.toSet(),
+                lockedMaterials = (0 until lm.length()).map { lm.getString(it) }.toSet(),
+                lockedQuizzes = (0 until lq.length()).map { lq.getString(it) }.toSet()
+            )
+
+            val stuArr = root.optJSONArray("registeredStudents")
+            val students = if (stuArr != null && stuArr.length() > 0) {
+                (0 until stuArr.length()).map { i ->
+                    val s = stuArr.getJSONObject(i)
+                    LocalStudentCredential(
+                        s.optString("username", ""),
+                        s.optString("password", ""),
+                        s.optString("name", ""),
+                        s.optString("classCode", "Pelajar")
+                    )
+                }
+            } else {
+                listOf(LocalStudentCredential("ahmad", "1234", "Ahmad Fauzi", "Halaqah Ushul-01"))
+            }
+
+            MainUiState(
+                currentBookId = root.optString("currentBookId", "ushul_fiqh_sulami"),
+                currentUnitId = root.optString("currentUnitId", "unit_01"),
+                currentPageIdx = root.optInt("currentPageIdx", 0),
+                appTheme = runCatching { AppTheme.valueOf(root.optString("appTheme", "CREAM")) }.getOrDefault(AppTheme.CREAM),
+                readerMode = runCatching { ReaderMode.valueOf(root.optString("readerMode", "BILINGUAL")) }.getOrDefault(ReaderMode.BILINGUAL),
+                arabicFontSize = root.optInt("arabicFontSize", 22),
+                arabicFont = runCatching { ArabicFontChoice.valueOf(root.optString("arabicFont", "NASKH")) }.getOrDefault(ArabicFontChoice.NASKH),
+                showHarakat = root.optBoolean("showHarakat", true),
+                translateAllQuiz = root.optBoolean("translateAllQuiz", false),
+                autoUpdateEnabled = root.optBoolean("autoUpdateEnabled", true),
+                authToken = root.optString("authToken", ""),
+                lastSyncedUsername = root.optString("lastSyncedUsername", ""),
+                syncPending = root.optBoolean("syncPending", false),
+                lastSyncAt = root.optString("lastSyncAt", ""),
+                currentUser = user,
+                completedUnits = comp,
+                quizAnswers = qMap,
+                bookmarks = bmMap,
+                flaggedQuestions = flMap,
+                accessConfig = access,
+                registeredStudents = students
+            )
+        } catch (_: Exception) {
+            MainUiState()
+        }
+    }
+}

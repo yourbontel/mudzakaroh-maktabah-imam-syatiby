@@ -1,0 +1,9 @@
+{
+  "version": "2.1.0",
+  "versionCode": 1,
+  "released_at": "2026-12-02",
+  "min_native_version": "2.1.0",
+  "bundle_url": "",
+  "catalog_url": "./data/library.json",
+  "notes": "Rilis awal Vite + Capacitor Android dengan sistem unduh kitab .zip on-demand dan penyimpanan offline IndexedDB / Filesystem."
+}
