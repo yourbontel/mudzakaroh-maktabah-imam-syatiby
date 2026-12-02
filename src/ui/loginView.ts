@@ -62,9 +62,9 @@ export function renderLoginScreen(): string {
                 <input type="password" value="${escapeHtml(state.loginPassword)}" oninput="updateAuthField('loginPassword', this.value)" onkeydown="if(event.key==='Enter')submitStudentLogin(false)" placeholder="Masukkan kata sandi..." class="w-full px-3 py-2.5 rounded-xl border border-hairline text-xs focus:outline-none" />
               </div>
               ${state.loginError ? `<p class="text-[11px] text-[#B91C1C] font-medium leading-snug">${escapeHtml(state.loginError)}</p>` : ''}
-              <button onclick="submitStudentLogin(false)" class="w-full py-2.5 px-4 rounded-xl bg-emeraldDeep text-white text-xs font-semibold hover:bg-emeraldHover flex items-center justify-center gap-1.5">
+              <button onclick="submitStudentLogin(false)" ${state.authLoading ? 'disabled' : ''} class="w-full py-2.5 px-4 rounded-xl bg-emeraldDeep text-white text-xs font-semibold hover:bg-emeraldHover flex items-center justify-center gap-1.5 ${state.authLoading ? 'opacity-70' : ''}">
                 <i data-lucide="log-in" class="w-4 h-4"></i>
-                <span>Masuk sebagai Pelajar</span>
+                <span>${state.authLoading ? 'Menghubungkan...' : 'Masuk sebagai Pelajar'}</span>
               </button>
               <button onclick="setStudentAuthMode('register')" class="w-full py-2.5 px-4 rounded-xl bg-goldSoft border border-goldMuted/40 text-ink text-xs font-semibold flex items-center justify-center gap-1.5">
                 <i data-lucide="user-plus" class="w-4 h-4 text-goldMuted"></i>
@@ -94,9 +94,9 @@ export function renderLoginScreen(): string {
                 <input type="password" value="${escapeHtml(state.regPassword)}" oninput="updateAuthField('regPassword', this.value)" onkeydown="if(event.key==='Enter')submitStudentRegister()" placeholder="Minimal 4 karakter..." class="w-full px-3 py-2 rounded-xl border border-hairline text-xs focus:outline-none" />
               </div>
               ${state.loginError ? `<p class="text-[11px] text-[#B91C1C] font-medium leading-snug">${escapeHtml(state.loginError)}</p>` : ''}
-              <button onclick="submitStudentRegister()" class="w-full py-2.5 px-4 rounded-xl bg-emeraldDeep text-white text-xs font-semibold hover:bg-emeraldHover flex items-center justify-center gap-1.5">
+              <button onclick="submitStudentRegister()" ${state.authLoading ? 'disabled' : ''} class="w-full py-2.5 px-4 rounded-xl bg-emeraldDeep text-white text-xs font-semibold hover:bg-emeraldHover flex items-center justify-center gap-1.5 ${state.authLoading ? 'opacity-70' : ''}">
                 <i data-lucide="user-plus" class="w-4 h-4"></i>
-                <span>Daftar &amp; Masuk</span>
+                <span>${state.authLoading ? 'Mendaftarkan...' : 'Daftar &amp; Masuk'}</span>
               </button>
               <button onclick="setStudentAuthMode('login')" class="w-full py-2 px-3 rounded-xl bg-ivory border border-hairline text-[11px] font-medium text-inkMuted hover:text-ink">
                 Sudah punya akun? Kembali ke Masuk

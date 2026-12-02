@@ -11,14 +11,20 @@ import {
   initializeApp,
   isMaterialLocked,
   isQuizLocked,
+  loginAdminWithCloud,
+  loginStudentWithCloud,
+  logoutWithCloud,
   notifyRender,
   openBook,
+  registerStudentWithCloud,
   removeOfflineBook,
   runAppUpdate,
   saveState,
+  scheduleCloudSync,
   state,
   subscribe,
-  SUPER_ADMIN_PIN,
+  syncAccessConfigToCloud,
+  syncProgressNow,
   uKey
 } from './state/store';
 import type { ReaderFont, ReaderMode, ReaderTheme, ScreenName } from './types/library';
@@ -174,7 +180,7 @@ function togglePageBookmark(): void {
       savedAt: new Date().toISOString().slice(0, 10)
     };
   }
-  saveState();
+  scheduleCloudSync();
   notifyRender();
 }
 
@@ -185,7 +191,7 @@ function openBookmark(bookId: string, unitId: string, pageIdx: number): void {
 
 function removeBookmark(k: string): void {
   delete state.bookmarks[k];
-  saveState();
+  scheduleCloudSync();
   notifyRender();
 }
 
@@ -193,7 +199,7 @@ function toggleUnitComplete(unitId: string): void {
   const k = uKey(state.currentBookId, unitId);
   if (state.completedUnits.has(k)) state.completedUnits.delete(k);
   else state.completedUnits.add(k);
-  saveState();
+  scheduleCloudSync();
   notifyRender();
 }
 
@@ -202,7 +208,7 @@ function answerQuiz(unitId: string, exIdx: number, optIdx: number): void {
   if (!state.quizAnswers[k]) state.quizAnswers[k] = {};
   if (typeof state.quizAnswers[k][exIdx] === 'number') return;
   state.quizAnswers[k][exIdx] = optIdx;
-  saveState();
+  scheduleCloudSync();
   notifyRender();
 }
 
@@ -224,7 +230,7 @@ function toggleTranslateAll(): void {
 
 function resetUnitQuiz(unitId: string): void {
   delete state.quizAnswers[uKey(state.currentBookId, unitId)];
-  saveState();
+  scheduleCloudSync();
   notifyRender(true);
 }
 
@@ -267,14 +273,14 @@ function saveQuestionFlag(bookId: string, unitId: string, exId: string, exIdx: n
     createdAt: new Date().toISOString().slice(0, 10)
   };
   state.openFlagKey = null;
-  saveState();
+  scheduleCloudSync();
   notifyRender();
 }
 
 function removeQuestionFlag(k: string): void {
   delete state.flaggedQuestions[k];
   if (state.openFlagKey === k) state.openFlagKey = null;
-  saveState();
+  scheduleCloudSync();
   notifyRender();
 }
 
@@ -327,28 +333,7 @@ function updateAdminPinInput(val: string): void {
 }
 
 function submitAdminLogin(): void {
-  if ((state.adminPinInput || '').trim() === SUPER_ADMIN_PIN) {
-    state.isSuperAdmin = true;
-    if (state.currentUser) {
-      state.currentUser.isAdmin = true;
-    } else {
-      state.currentUser = {
-        role: 'student',
-        isAdmin: true,
-        username: 'ahmad',
-        name: 'Ahmad Fauzi',
-        classCode: 'Halaqah Ushul-01'
-      };
-    }
-    state.showAdminModal = false;
-    state.adminPinInput = '';
-    state.adminPinError = '';
-    saveState();
-    notifyRender();
-  } else {
-    state.adminPinError = 'PIN salah. Gunakan PIN demo: 1443';
-    notifyRender();
-  }
+  void loginAdminWithCloud(true);
 }
 
 function logoutSuperAdmin(): void {
@@ -373,6 +358,7 @@ function toggleBookLock(bookId: string): void {
   if (state.lockedBooks.has(bookId)) state.lockedBooks.delete(bookId);
   else state.lockedBooks.add(bookId);
   saveState();
+  void syncAccessConfigToCloud();
   notifyRender();
 }
 
@@ -382,6 +368,7 @@ function toggleMaterialLock(bookId: string, unitId: string): void {
   if (state.lockedMaterials.has(k)) state.lockedMaterials.delete(k);
   else state.lockedMaterials.add(k);
   saveState();
+  void syncAccessConfigToCloud();
   notifyRender();
 }
 
@@ -391,6 +378,7 @@ function toggleQuizLock(bookId: string, unitId: string): void {
   if (state.lockedQuizzes.has(k)) state.lockedQuizzes.delete(k);
   else state.lockedQuizzes.add(k);
   saveState();
+  void syncAccessConfigToCloud();
   notifyRender();
 }
 
@@ -413,6 +401,7 @@ function toggleModuleLock(bookId: string, modId: string): void {
     }
   });
   saveState();
+  void syncAccessConfigToCloud();
   notifyRender();
 }
 
@@ -454,130 +443,19 @@ function updateAuthField(
 }
 
 function submitStudentLogin(useDemo = false): void {
-  if (useDemo) {
-    state.currentUser = {
-      role: 'student',
-      username: 'ahmad',
-      name: 'Ahmad Fauzi',
-      classCode: 'Halaqah Ushul-01'
-    };
-    state.isSuperAdmin = false;
-    state.loginError = '';
-    state.loginNotice = '';
-    state.screen = 'library';
-    saveState();
-    notifyRender(true);
-    return;
-  }
-  const uname = (state.loginUsername || '').trim().toLowerCase();
-  const pass = (state.loginPassword || '').trim();
-  if (!uname || !pass) {
-    state.loginError = 'Masukkan username/email dan kata sandi.';
-    notifyRender();
-    return;
-  }
-  const found = state.registeredStudents.find(
-    (s) => s.username.toLowerCase() === uname && s.password === pass
-  );
-  if (!found) {
-    state.loginError =
-      'Akun belum terdaftar atau kata sandi salah. Silakan daftar akun baru atau coba Akun Demo (ahmad / 1234).';
-    notifyRender();
-    return;
-  }
-  state.currentUser = {
-    role: 'student',
-    username: found.username,
-    name: found.name,
-    classCode: found.classCode
-  };
-  state.isSuperAdmin = false;
-  state.loginError = '';
-  state.loginNotice = '';
-  state.screen = 'library';
-  saveState();
-  notifyRender(true);
+  void loginStudentWithCloud(useDemo);
 }
 
 function submitStudentRegister(): void {
-  const name = (state.regName || '').trim();
-  const uname = (state.regUsername || '').trim().toLowerCase();
-  const cls = (state.regClass || '').trim() || 'Pelajar Umum';
-  const pass = (state.regPassword || '').trim();
-  if (!name || !uname || !pass) {
-    state.loginError = 'Nama lengkap, username/email, dan kata sandi wajib diisi.';
-    notifyRender();
-    return;
-  }
-  if (pass.length < 4) {
-    state.loginError = 'Kata sandi minimal 4 karakter.';
-    notifyRender();
-    return;
-  }
-  if (state.registeredStudents.some((s) => s.username.toLowerCase() === uname)) {
-    state.loginError = 'Username/email ini sudah terdaftar. Silakan masuk atau gunakan username lain.';
-    notifyRender();
-    return;
-  }
-  const acc = { username: uname, password: pass, name, classCode: cls };
-  state.registeredStudents.push(acc);
-  state.currentUser = {
-    role: 'student',
-    username: acc.username,
-    name: acc.name,
-    classCode: acc.classCode
-  };
-  state.isSuperAdmin = false;
-  state.regName = '';
-  state.regUsername = '';
-  state.regClass = '';
-  state.regPassword = '';
-  state.loginError = '';
-  state.loginNotice = '';
-  state.studentAuthMode = 'login';
-  state.screen = 'library';
-  saveState();
-  notifyRender(true);
+  void registerStudentWithCloud();
 }
 
 function submitAdminPanelLogin(): void {
-  if ((state.adminPinInput || '').trim() === SUPER_ADMIN_PIN) {
-    const stu = state.registeredStudents[0] || {
-      username: 'ahmad',
-      name: 'Ahmad Fauzi',
-      classCode: 'Halaqah Ushul-01'
-    };
-    state.currentUser = {
-      role: 'student',
-      isAdmin: true,
-      username: stu.username,
-      name: stu.name,
-      classCode: stu.classCode
-    };
-    state.isSuperAdmin = true;
-    state.showAdminModal = false;
-    state.adminPinInput = '';
-    state.adminPinError = '';
-    state.loginError = '';
-    state.screen = 'library';
-    saveState();
-    notifyRender(true);
-  } else {
-    state.loginError = 'PIN Super Admin salah. Gunakan PIN demo: 1443';
-    notifyRender();
-  }
+  void loginAdminWithCloud(false);
 }
 
 function logoutAccount(): void {
-  state.currentUser = null;
-  state.isSuperAdmin = false;
-  state.loginTab = 'student';
-  state.studentAuthMode = 'login';
-  state.loginError = '';
-  state.loginPassword = '';
-  state.adminPinInput = '';
-  saveState();
-  notifyRender(true);
+  logoutWithCloud();
 }
 
 function toggleAutoUpdate(): void {
@@ -615,7 +493,7 @@ function resetAllProgress(): void {
   state.completedUnits = new Set();
   state.quizAnswers = {};
   state.confirmReset = false;
-  saveState();
+  scheduleCloudSync();
   notifyRender();
 }
 
@@ -671,6 +549,7 @@ Object.assign(window, {
   toggleAutoUpdate,
   checkAppUpdate: (silent?: boolean) => void checkAppUpdate(Boolean(silent)),
   runAppUpdate: () => void runAppUpdate(),
+  syncNow: () => void syncProgressNow(true),
   setLibSearch,
   setSelectedCategory,
   setTocSearch,

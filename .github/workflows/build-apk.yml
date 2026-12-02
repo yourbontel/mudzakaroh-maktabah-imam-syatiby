@@ -52,6 +52,7 @@ jobs:
         env:
           VITE_LIBRARY_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/public/data/library.json
           VITE_VERSION_URL: https://raw.githubusercontent.com/${{ github.repository }}/main/public/version.json
+          VITE_API_URL: https://elmumtaz.web-id.id/mudzakaroh-api/index.php
         run: |
           npm run build
           npx cap sync android

@@ -1,0 +1,166 @@
+import type { BookmarkItem, CurrentUser, FlaggedQuestionItem } from '../types/library';
+
+export const DEFAULT_API_BASE_URL = 'https://elmumtaz.web-id.id/mudzakaroh-api/index.php';
+
+export interface CloudProgressPayload {
+  completedUnits: string[];
+  quizAnswers: Record<string, Record<number, number>>;
+  bookmarks: Record<string, BookmarkItem>;
+  flaggedQuestions: Record<string, FlaggedQuestionItem>;
+  preferences?: Record<string, unknown>;
+  clientUpdatedAt: number;
+}
+
+export interface CloudAccessConfig {
+  updated_at?: string;
+  locked_books: string[];
+  locked_materials: string[];
+  locked_quizzes: string[];
+}
+
+export interface AuthResponse {
+  ok: boolean;
+  token?: string;
+  user?: CurrentUser;
+  progress?: CloudProgressPayload;
+  accessConfig?: CloudAccessConfig;
+  error?: string;
+}
+
+export function getApiBaseUrl(): string {
+  const custom = import.meta.env.VITE_API_URL as string | undefined;
+  return custom && custom.trim() ? custom.trim() : DEFAULT_API_BASE_URL;
+}
+
+export class ApiHttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function callApi<T>(
+  action: string,
+  options: {
+    method?: 'GET' | 'POST';
+    token?: string;
+    body?: unknown;
+    timeoutMs?: number;
+  } = {}
+): Promise<T> {
+  const base = getApiBaseUrl();
+  const sep = base.includes('?') ? '&' : '?';
+  const url = `${base}${sep}action=${encodeURIComponent(action)}`;
+
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (options.token) {
+    headers['Authorization'] = `Bearer ${options.token}`;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 10000);
+
+  try {
+    const res = await fetch(url, {
+      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal
+    });
+
+    const text = await res.text();
+    let json: Record<string, unknown>;
+    try {
+      json = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      throw new ApiHttpError(res.status, `Respons server bukan JSON (HTTP ${res.status})`);
+    }
+
+    if (!res.ok || json.ok === false) {
+      throw new ApiHttpError(res.status, String(json.error || `HTTP ${res.status}`));
+    }
+    return json as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const syncService = {
+  async checkHealth(): Promise<boolean> {
+    try {
+      await callApi<{ ok: boolean }>('health', { method: 'GET', timeoutMs: 5000 });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  async login(username: string, password: string): Promise<AuthResponse> {
+    return callApi<AuthResponse>('login', {
+      method: 'POST',
+      body: { username, password }
+    });
+  },
+
+  async register(data: {
+    name: string;
+    username: string;
+    classCode: string;
+    password: string;
+  }): Promise<AuthResponse> {
+    return callApi<AuthResponse>('register', {
+      method: 'POST',
+      body: data
+    });
+  },
+
+  async adminLogin(pin: string, existingToken?: string): Promise<AuthResponse> {
+    return callApi<AuthResponse>('admin_login', {
+      method: 'POST',
+      token: existingToken || undefined,
+      body: { pin }
+    });
+  },
+
+  async logout(token: string): Promise<void> {
+    if (!token) return;
+    try {
+      await callApi('logout', { method: 'POST', token });
+    } catch {
+      // Ignore network failure on logout
+    }
+  },
+
+  async getState(token: string): Promise<AuthResponse> {
+    return callApi<AuthResponse>('get_state', { method: 'GET', token });
+  },
+
+  async saveProgress(token: string, payload: CloudProgressPayload): Promise<{ ok: boolean; saved_at?: string }> {
+    return callApi<{ ok: boolean; saved_at?: string }>('save_progress', {
+      method: 'POST',
+      token,
+      body: payload
+    });
+  },
+
+  async getAccessConfig(): Promise<CloudAccessConfig> {
+    const res = await callApi<{ ok: boolean; accessConfig: CloudAccessConfig }>('get_access_config', {
+      method: 'GET',
+      timeoutMs: 6000
+    });
+    return res.accessConfig;
+  },
+
+  async saveAccessConfig(token: string, cfg: CloudAccessConfig): Promise<CloudAccessConfig> {
+    const res = await callApi<{ ok: boolean; accessConfig: CloudAccessConfig }>('save_access_config', {
+      method: 'POST',
+      token,
+      body: cfg
+    });
+    return res.accessConfig;
+  }
+};

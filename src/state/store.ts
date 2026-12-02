@@ -1,6 +1,12 @@
 import { bookStorage } from '../services/bookStorage';
 import { downloadAndExtractBook, fetchLibraryCatalog } from '../services/libraryService';
 import {
+  ApiHttpError,
+  type CloudAccessConfig,
+  type CloudProgressPayload,
+  syncService
+} from '../services/syncService';
+import {
   compareSemver,
   fetchRemoteVersionManifest,
   installOtaBundle,
@@ -34,6 +40,8 @@ export const FLAG_REASONS = [
   'Tidak sesuai kitab'
 ];
 
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
+
 interface SavedState {
   currentBookId?: string;
   currentUnitId?: string;
@@ -56,6 +64,10 @@ interface SavedState {
   showHarakat?: boolean;
   autoUpdateEnabled?: boolean;
   appVersion?: string;
+  authToken?: string;
+  lastSyncedUsername?: string;
+  syncPending?: boolean;
+  lastSyncAt?: string;
 }
 
 function loadSaved(): SavedState | null {
@@ -128,6 +140,13 @@ export interface AppState {
   loginError: string;
   loginNotice: string;
   confirmReset: boolean;
+  authToken: string;
+  lastSyncedUsername: string;
+  syncStatus: SyncStatus;
+  syncPending: boolean;
+  lastSyncAt: string;
+  syncMessage: string;
+  authLoading: boolean;
 }
 
 export const state: AppState = {
@@ -194,7 +213,14 @@ export const state: AppState = {
   regPassword: '',
   loginError: '',
   loginNotice: '',
-  confirmReset: false
+  confirmReset: false,
+  authToken: saved?.authToken || '',
+  lastSyncedUsername: saved?.lastSyncedUsername || '',
+  syncStatus: saved?.authToken ? 'idle' : 'offline',
+  syncPending: Boolean(saved?.syncPending),
+  lastSyncAt: saved?.lastSyncAt || '',
+  syncMessage: '',
+  authLoading: false
 };
 
 type Listener = () => void;
@@ -238,12 +264,458 @@ export function saveState(): void {
         bookmarks: state.bookmarks,
         showHarakat: state.showHarakat,
         autoUpdateEnabled: state.autoUpdateEnabled,
-        appVersion: state.appVersion
+        appVersion: state.appVersion,
+        authToken: state.authToken,
+        lastSyncedUsername: state.lastSyncedUsername,
+        syncPending: state.syncPending,
+        lastSyncAt: state.lastSyncAt
       })
     );
   } catch {
     // Ignore localStorage quota failure
   }
+}
+
+function nowTimeStr(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function buildProgressPayload(): CloudProgressPayload {
+  return {
+    completedUnits: Array.from(state.completedUnits),
+    quizAnswers: state.quizAnswers,
+    bookmarks: state.bookmarks,
+    flaggedQuestions: state.flaggedQuestions,
+    preferences: {
+      readerMode: state.readerMode,
+      arabicFontSize: state.arabicFontSize,
+      readerFont: state.readerFont,
+      readerTheme: state.readerTheme,
+      showHarakat: state.showHarakat
+    },
+    clientUpdatedAt: Date.now()
+  };
+}
+
+function applyAccessConfig(cfg?: CloudAccessConfig): void {
+  if (!cfg) return;
+  state.lockedBooks = new Set(cfg.locked_books || []);
+  state.lockedMaterials = new Set(cfg.locked_materials || []);
+  state.lockedQuizzes = new Set(cfg.locked_quizzes || []);
+}
+
+function applyCloudProgress(username: string, cloud?: CloudProgressPayload): boolean {
+  const isSameUser = state.lastSyncedUsername === username;
+  state.lastSyncedUsername = username;
+  if (!cloud) {
+    if (!isSameUser) {
+      state.completedUnits = new Set();
+      state.quizAnswers = {};
+      state.bookmarks = {};
+      state.flaggedQuestions = {};
+    }
+    return false;
+  }
+
+  let hasLocalExtra = false;
+
+  if (!isSameUser) {
+    state.completedUnits = new Set(cloud.completedUnits || []);
+    state.quizAnswers = cloud.quizAnswers || {};
+    state.bookmarks = cloud.bookmarks || {};
+    state.flaggedQuestions = cloud.flaggedQuestions || {};
+  } else {
+    const mergedCompleted = new Set(cloud.completedUnits || []);
+    state.completedUnits.forEach((item) => {
+      if (!mergedCompleted.has(item)) hasLocalExtra = true;
+      mergedCompleted.add(item);
+    });
+    state.completedUnits = mergedCompleted;
+
+    const mergedQuiz: Record<string, Record<number, number>> = { ...(cloud.quizAnswers || {}) };
+    for (const [uk, answers] of Object.entries(state.quizAnswers)) {
+      if (!mergedQuiz[uk]) {
+        mergedQuiz[uk] = answers;
+        hasLocalExtra = true;
+      } else {
+        const unitAns = { ...mergedQuiz[uk] };
+        for (const [qIdx, optIdx] of Object.entries(answers)) {
+          if (unitAns[Number(qIdx)] === undefined) {
+            unitAns[Number(qIdx)] = optIdx;
+            hasLocalExtra = true;
+          }
+        }
+        mergedQuiz[uk] = unitAns;
+      }
+    }
+    state.quizAnswers = mergedQuiz;
+
+    const mergedBm: Record<string, BookmarkItem> = { ...(cloud.bookmarks || {}) };
+    for (const [bk, bm] of Object.entries(state.bookmarks)) {
+      if (!mergedBm[bk]) {
+        mergedBm[bk] = bm;
+        hasLocalExtra = true;
+      }
+    }
+    state.bookmarks = mergedBm;
+
+    const mergedFlags: Record<string, FlaggedQuestionItem> = { ...(cloud.flaggedQuestions || {}) };
+    for (const [fk, fl] of Object.entries(state.flaggedQuestions)) {
+      if (!mergedFlags[fk]) {
+        mergedFlags[fk] = fl;
+        hasLocalExtra = true;
+      }
+    }
+    state.flaggedQuestions = mergedFlags;
+  }
+
+  return hasLocalExtra || state.syncPending;
+}
+
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function scheduleCloudSync(): void {
+  state.syncPending = true;
+  saveState();
+  if (!state.authToken || !state.currentUser) {
+    state.syncStatus = 'offline';
+    return;
+  }
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    void syncProgressNow();
+  }, 650);
+}
+
+export async function syncProgressNow(forcePull = false): Promise<void> {
+  if (!state.currentUser || !state.authToken) {
+    state.syncStatus = 'offline';
+    state.syncMessage = 'Belum terhubung ke sesi cloud (mode lokal).';
+    notifyRender();
+    return;
+  }
+
+  state.syncStatus = 'syncing';
+  state.syncMessage = '';
+  notifyRender();
+
+  try {
+    if (forcePull && !state.syncPending) {
+      const remote = await syncService.getState(state.authToken);
+      applyAccessConfig(remote.accessConfig);
+      applyCloudProgress(state.currentUser.username, remote.progress);
+    } else {
+      await syncService.saveProgress(state.authToken, buildProgressPayload());
+      if (forcePull) {
+        const cfg = await syncService.getAccessConfig().catch(() => undefined);
+        applyAccessConfig(cfg);
+      }
+    }
+    state.syncPending = false;
+    state.syncStatus = 'synced';
+    state.lastSyncAt = nowTimeStr();
+    state.syncMessage = '';
+    saveState();
+  } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 401) {
+      state.authToken = '';
+      state.syncStatus = 'error';
+      state.syncMessage = 'Sesi cloud berakhir. Silakan keluar & masuk ulang untuk sinkronisasi.';
+    } else {
+      state.syncStatus = 'offline';
+      state.syncMessage = 'Menunggu koneksi ke server elmumtaz.web-id.id.';
+    }
+    saveState();
+  }
+  notifyRender();
+}
+
+export async function syncAccessConfigToCloud(): Promise<void> {
+  if (!state.isSuperAdmin || !state.authToken) return;
+  const cfg: CloudAccessConfig = {
+    updated_at: new Date().toISOString().slice(0, 10),
+    locked_books: Array.from(state.lockedBooks),
+    locked_materials: Array.from(state.lockedMaterials),
+    locked_quizzes: Array.from(state.lockedQuizzes)
+  };
+  try {
+    await syncService.saveAccessConfig(state.authToken, cfg);
+    state.syncStatus = 'synced';
+    state.lastSyncAt = nowTimeStr();
+    saveState();
+  } catch {
+    state.syncStatus = 'offline';
+  }
+  notifyRender();
+}
+
+export async function loginStudentWithCloud(useDemo = false): Promise<void> {
+  if (state.authLoading) return;
+  const uname = useDemo ? 'ahmad' : (state.loginUsername || '').trim().toLowerCase();
+  const pass = useDemo ? '1234' : (state.loginPassword || '').trim();
+
+  if (!uname || !pass) {
+    state.loginError = 'Masukkan username/email dan kata sandi.';
+    notifyRender();
+    return;
+  }
+
+  state.authLoading = true;
+  state.loginError = '';
+  notifyRender();
+
+  try {
+    const res = await syncService.login(uname, pass);
+    if (res.ok && res.user && res.token) {
+      state.authToken = res.token;
+      state.currentUser = res.user;
+      state.isSuperAdmin = Boolean(res.user.isAdmin);
+      applyAccessConfig(res.accessConfig);
+      const shouldPushLocal = applyCloudProgress(res.user.username, res.progress);
+      state.syncStatus = 'synced';
+      state.lastSyncAt = nowTimeStr();
+      state.syncPending = shouldPushLocal;
+      state.screen = 'library';
+      state.authLoading = false;
+      saveState();
+      notifyRender(true);
+      if (shouldPushLocal) {
+        void syncProgressNow();
+      }
+      return;
+    }
+  } catch (err) {
+    if (err instanceof ApiHttpError && (err.status === 400 || err.status === 401)) {
+      state.loginError = err.message;
+      state.authLoading = false;
+      notifyRender();
+      return;
+    }
+    // Network / server not uploaded yet -> fall back cleanly to offline auth
+  }
+
+  const found = state.registeredStudents.find(
+    (s) => s.username.toLowerCase() === uname && s.password === pass
+  );
+  if (!found) {
+    state.loginError =
+      'Akun belum terdaftar atau kata sandi salah. Silakan daftar akun baru atau coba Akun Demo (ahmad / 1234).';
+    state.authLoading = false;
+    notifyRender();
+    return;
+  }
+
+  if (state.lastSyncedUsername && state.lastSyncedUsername !== found.username) {
+    state.completedUnits = new Set();
+    state.quizAnswers = {};
+    state.bookmarks = {};
+    state.flaggedQuestions = {};
+  }
+  state.lastSyncedUsername = found.username;
+  state.authToken = '';
+  state.currentUser = {
+    role: 'student',
+    username: found.username,
+    name: found.name,
+    classCode: found.classCode
+  };
+  state.isSuperAdmin = false;
+  state.syncStatus = 'offline';
+  state.screen = 'library';
+  state.authLoading = false;
+  saveState();
+  notifyRender(true);
+}
+
+export async function registerStudentWithCloud(): Promise<void> {
+  if (state.authLoading) return;
+  const name = (state.regName || '').trim();
+  const uname = (state.regUsername || '').trim().toLowerCase();
+  const cls = (state.regClass || '').trim() || 'Pelajar Umum';
+  const pass = (state.regPassword || '').trim();
+
+  if (!name || !uname || !pass) {
+    state.loginError = 'Nama lengkap, username/email, dan kata sandi wajib diisi.';
+    notifyRender();
+    return;
+  }
+  if (pass.length < 4) {
+    state.loginError = 'Kata sandi minimal 4 karakter.';
+    notifyRender();
+    return;
+  }
+
+  state.authLoading = true;
+  state.loginError = '';
+  notifyRender();
+
+  try {
+    const res = await syncService.register({
+      name,
+      username: uname,
+      classCode: cls,
+      password: pass
+    });
+    if (res.ok && res.user && res.token) {
+      state.authToken = res.token;
+      state.currentUser = res.user;
+      state.isSuperAdmin = false;
+      applyAccessConfig(res.accessConfig);
+      applyCloudProgress(res.user.username, res.progress);
+      if (!state.registeredStudents.some((s) => s.username.toLowerCase() === uname)) {
+        state.registeredStudents.push({ username: uname, password: pass, name, classCode: cls });
+      }
+      state.regName = '';
+      state.regUsername = '';
+      state.regClass = '';
+      state.regPassword = '';
+      state.studentAuthMode = 'login';
+      state.syncStatus = 'synced';
+      state.lastSyncAt = nowTimeStr();
+      state.screen = 'library';
+      state.authLoading = false;
+      saveState();
+      notifyRender(true);
+      return;
+    }
+  } catch (err) {
+    if (err instanceof ApiHttpError && (err.status === 400 || err.status === 409)) {
+      state.loginError = err.message;
+      state.authLoading = false;
+      notifyRender();
+      return;
+    }
+  }
+
+  if (state.registeredStudents.some((s) => s.username.toLowerCase() === uname)) {
+    state.loginError = 'Username/email ini sudah terdaftar. Silakan masuk atau gunakan username lain.';
+    state.authLoading = false;
+    notifyRender();
+    return;
+  }
+
+  const acc = { username: uname, password: pass, name, classCode: cls };
+  state.registeredStudents.push(acc);
+  state.completedUnits = new Set();
+  state.quizAnswers = {};
+  state.bookmarks = {};
+  state.flaggedQuestions = {};
+  state.lastSyncedUsername = acc.username;
+  state.authToken = '';
+  state.currentUser = {
+    role: 'student',
+    username: acc.username,
+    name: acc.name,
+    classCode: acc.classCode
+  };
+  state.isSuperAdmin = false;
+  state.regName = '';
+  state.regUsername = '';
+  state.regClass = '';
+  state.regPassword = '';
+  state.studentAuthMode = 'login';
+  state.syncStatus = 'offline';
+  state.screen = 'library';
+  state.authLoading = false;
+  saveState();
+  notifyRender(true);
+}
+
+export async function loginAdminWithCloud(fromModal: boolean): Promise<void> {
+  if (state.authLoading) return;
+  const pin = (state.adminPinInput || '').trim();
+  if (!pin) {
+    if (fromModal) state.adminPinError = 'Masukkan PIN Super Admin.';
+    else state.loginError = 'Masukkan PIN Super Admin.';
+    notifyRender();
+    return;
+  }
+
+  state.authLoading = true;
+  state.adminPinError = '';
+  state.loginError = '';
+  notifyRender();
+
+  try {
+    const res = await syncService.adminLogin(pin, state.authToken || undefined);
+    if (res.ok && res.user && res.token) {
+      state.authToken = res.token;
+      state.currentUser = { ...res.user, isAdmin: true };
+      state.isSuperAdmin = true;
+      applyAccessConfig(res.accessConfig);
+      applyCloudProgress(res.user.username, res.progress);
+      state.showAdminModal = false;
+      state.adminPinInput = '';
+      state.syncStatus = 'synced';
+      state.lastSyncAt = nowTimeStr();
+      if (!fromModal) state.screen = 'library';
+      state.authLoading = false;
+      saveState();
+      notifyRender(!fromModal);
+      return;
+    }
+  } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 401) {
+      const msg = 'PIN Super Admin salah.';
+      if (fromModal) state.adminPinError = msg;
+      else state.loginError = msg;
+      state.authLoading = false;
+      notifyRender();
+      return;
+    }
+  }
+
+  // Offline fallback
+  if (pin === SUPER_ADMIN_PIN) {
+    state.isSuperAdmin = true;
+    if (state.currentUser) {
+      state.currentUser.isAdmin = true;
+    } else {
+      const stu = state.registeredStudents[0] || {
+        username: 'ahmad',
+        name: 'Ahmad Fauzi',
+        classCode: 'Halaqah Ushul-01'
+      };
+      state.currentUser = {
+        role: 'student',
+        isAdmin: true,
+        username: stu.username,
+        name: stu.name,
+        classCode: stu.classCode
+      };
+    }
+    state.showAdminModal = false;
+    state.adminPinInput = '';
+    if (!fromModal) state.screen = 'library';
+    state.authLoading = false;
+    saveState();
+    notifyRender(!fromModal);
+  } else {
+    const msg = 'PIN salah. Gunakan PIN demo: 1443';
+    if (fromModal) state.adminPinError = msg;
+    else state.loginError = msg;
+    state.authLoading = false;
+    notifyRender();
+  }
+}
+
+export function logoutWithCloud(): void {
+  const token = state.authToken;
+  if (token) {
+    void syncService.logout(token);
+  }
+  state.authToken = '';
+  state.currentUser = null;
+  state.isSuperAdmin = false;
+  state.loginTab = 'student';
+  state.studentAuthMode = 'login';
+  state.loginError = '';
+  state.loginPassword = '';
+  state.adminPinInput = '';
+  state.syncStatus = 'offline';
+  saveState();
+  notifyRender(true);
 }
 
 export function uKey(bookId: string, unitId: string): string {
@@ -381,6 +853,13 @@ export async function hydrateDownloadedBooks(): Promise<void> {
 
 export async function initializeApp(): Promise<void> {
   void notifyNativeUpdaterReady();
+
+  window.addEventListener('online', () => {
+    if (state.authToken && state.currentUser && state.syncPending) {
+      void syncProgressNow();
+    }
+  });
+
   try {
     const [catalog] = await Promise.all([fetchLibraryCatalog(true), hydrateDownloadedBooks()]);
     state.catalog = catalog;
@@ -389,6 +868,20 @@ export async function initializeApp(): Promise<void> {
     }
     state.loadError = '';
     notifyRender();
+
+    // Background cloud sync on startup
+    if (state.authToken && state.currentUser) {
+      void syncProgressNow(true);
+    } else {
+      void syncService
+        .getAccessConfig()
+        .then((cfg) => {
+          applyAccessConfig(cfg);
+          saveState();
+          notifyRender();
+        })
+        .catch(() => {});
+    }
 
     if (state.autoUpdateEnabled) {
       void checkAppUpdate(true);
@@ -404,7 +897,6 @@ export async function openBook(bookId: string): Promise<void> {
   const meta = state.catalog?.books.find((b) => b.book_id === bookId);
   if (!meta) return;
 
-  // On-demand download: extract .zip, store offline, and STAY on library screen
   if (!state.downloadedBooks.has(bookId)) {
     if (state.downloadingBookId) return;
     state.downloadingBookId = bookId;
@@ -431,7 +923,6 @@ export async function openBook(bookId: string): Promise<void> {
     return;
   }
 
-  // Ensure book data is loaded into memory from offline storage
   if (!state.booksData[bookId]) {
     const cached = await bookStorage.loadBook(bookId);
     if (cached) {

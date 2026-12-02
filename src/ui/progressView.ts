@@ -40,6 +40,14 @@ export function renderProgress(): string {
     .join('');
 
   const remoteVer = state.remoteManifest?.version || state.appVersion;
+  const syncLabel =
+    state.syncStatus === 'syncing'
+      ? 'Menyinkronkan ke elmumtaz.web-id.id...'
+      : state.syncStatus === 'synced'
+        ? `Tersinkron ke elmumtaz.web-id.id${state.lastSyncAt ? ` (${state.lastSyncAt})` : ''}`
+        : state.syncStatus === 'error'
+          ? state.syncMessage || 'Gagal sinkronisasi'
+          : state.syncMessage || 'Mode Offline (tersimpan lokal)';
 
   return `
     <div class="p-4 space-y-3">
@@ -68,6 +76,23 @@ export function renderProgress(): string {
             }
             <button onclick="logoutAccount()" class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-[#B91C1C]">Keluar</button>
           </div>
+        </div>
+        <div class="pt-2 border-t border-hairline/70 flex items-center justify-between gap-2">
+          <span class="text-[10px] flex items-center gap-1 ${
+            state.syncStatus === 'synced'
+              ? 'text-emeraldDeep font-medium'
+              : state.syncStatus === 'error'
+                ? 'text-[#B91C1C]'
+                : 'text-inkLight'
+          }">
+            <i data-lucide="${state.syncStatus === 'synced' ? 'check-circle-2' : 'refresh-cw'}" class="w-3 h-3 ${
+    state.syncStatus === 'syncing' ? 'animate-spin' : ''
+  }"></i>
+            <span>${escapeHtml(syncLabel)}</span>
+          </span>
+          <button onclick="syncNow()" ${state.syncStatus === 'syncing' ? 'disabled' : ''} class="shrink-0 px-2.5 py-0.5 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink hover:border-emeraldDeep">
+            ${state.syncStatus === 'syncing' ? 'Menyimpan...' : 'Sinkronkan'}
+          </button>
         </div>
         ${
           state.isSuperAdmin
