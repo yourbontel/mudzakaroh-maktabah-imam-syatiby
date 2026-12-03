@@ -59,9 +59,11 @@ async function callApi<T>(
     timeoutMs?: number;
   } = {}
 ): Promise<T> {
+  const method = options.method ?? (options.body !== undefined ? 'POST' : 'GET');
   const base = getApiBaseUrl();
   const sep = base.includes('?') ? '&' : '?';
-  const url = `${base}${sep}action=${encodeURIComponent(action)}`;
+  const cacheBust = method === 'GET' ? `&_ts=${Date.now()}` : '';
+  const url = `${base}${sep}action=${encodeURIComponent(action)}${cacheBust}`;
 
   const headers: Record<string, string> = {};
   if (options.body !== undefined) {
@@ -76,7 +78,8 @@ async function callApi<T>(
 
   try {
     const res = await fetch(url, {
-      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
+      method,
+      cache: 'no-store',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller.signal

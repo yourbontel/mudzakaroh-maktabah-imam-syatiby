@@ -60,6 +60,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        vm.refreshAccessConfig(force = true)
+    }
 }
 
 @Composable

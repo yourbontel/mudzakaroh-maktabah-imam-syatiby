@@ -109,6 +109,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var syncDebounceJob: Job? = null
+    private var accessPushInFlight: Boolean = false
+    private var lastAccessRefreshAtMs: Long = 0L
 
     init {
         initialize()
@@ -355,6 +357,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             screen
         }
         _uiState.update { it.copy(screen = resolved) }
+        if (resolved in setOf(AppScreen.LIBRARY, AppScreen.TOC, AppScreen.PROGRESS)) {
+            refreshAccessConfig()
+        }
         if (resolved == AppScreen.PROGRESS) {
             loadLeaderboard()
             if (st.currentUser?.isAdmin == true) {
@@ -507,6 +512,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             persistState()
+            refreshAccessConfig(force = true)
         }
     }
 
@@ -1353,17 +1359,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         Toast.makeText(appCtx, "Teks info kajian disalin!", Toast.LENGTH_SHORT).show()
     }
 
+    fun refreshAccessConfig(force: Boolean = false) {
+        if (accessPushInFlight) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAccessRefreshAtMs < 4000L) return
+        lastAccessRefreshAtMs = now
+        viewModelScope.launch {
+            try {
+                val cfg = syncRepo.getAccessConfig()
+                if (cfg != _uiState.value.accessConfig) {
+                    _uiState.update { it.copy(accessConfig = cfg) }
+                    persistState()
+                }
+            } catch (_: Exception) {
+                // Ignore transient offline refresh failure
+            }
+        }
+    }
+
     private fun pushAccessConfig() {
         persistState()
         val st = _uiState.value
-        if (st.authToken.isBlank()) return
+        if (st.authToken.isBlank()) {
+            Toast.makeText(
+                getApplication(),
+                "Masuk akun cloud Super Admin terlebih dahulu agar kunci tersimpan ke server.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        accessPushInFlight = true
         viewModelScope.launch {
             try {
-                syncRepo.saveAccessConfig(st.authToken, st.accessConfig.copy(updatedAt = todayIso()))
-                _uiState.update { it.copy(syncStatus = SyncStatus.SYNCED, lastSyncAt = nowTime()) }
+                val savedCfg = syncRepo.saveAccessConfig(st.authToken, st.accessConfig.copy(updatedAt = todayIso()))
+                lastAccessRefreshAtMs = System.currentTimeMillis()
+                _uiState.update {
+                    it.copy(
+                        accessConfig = savedCfg,
+                        syncStatus = SyncStatus.SYNCED,
+                        lastSyncAt = nowTime(),
+                        syncMessage = ""
+                    )
+                }
                 persistState()
-            } catch (_: Exception) {
-                _uiState.update { it.copy(syncStatus = SyncStatus.OFFLINE) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        syncStatus = SyncStatus.ERROR,
+                        syncMessage = e.message ?: "Gagal menyimpan perubahan akses ke server."
+                    )
+                }
+                Toast.makeText(
+                    getApplication(),
+                    "Gagal menyimpan kunci ke server: ${e.message ?: "periksa koneksi internet"}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } finally {
+                accessPushInFlight = false
             }
         }
     }
@@ -1469,10 +1521,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             scoreSummary = buildScoreSummary()
                         )
                     )
-                    if (forcePull) {
-                        val cfg = try { syncRepo.getAccessConfig() } catch (_: Exception) { null }
-                        if (cfg != null) _uiState.update { it.copy(accessConfig = cfg) }
-                    }
+                    val cfg = try { syncRepo.getAccessConfig() } catch (_: Exception) { null }
+                    if (cfg != null) _uiState.update { it.copy(accessConfig = cfg) }
                     _uiState.update {
                         it.copy(syncPending = false, syncStatus = SyncStatus.SYNCED, lastSyncAt = nowTime(), syncMessage = "")
                     }

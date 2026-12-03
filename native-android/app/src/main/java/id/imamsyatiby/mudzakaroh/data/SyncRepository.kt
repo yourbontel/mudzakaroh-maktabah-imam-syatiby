@@ -313,12 +313,15 @@ class SyncRepository {
         token: String? = null,
         body: JSONObject? = null
     ): JSONObject {
-        val url = URL("$API_BASE_URL?action=$action")
+        val cacheBust = if (method == "GET") "&_ts=${System.currentTimeMillis()}" else ""
+        val url = URL("$API_BASE_URL?action=$action$cacheBust")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 9000
             readTimeout = 12000
+            useCaches = false
             requestMethod = method
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-cache")
             if (!token.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $token")
             }

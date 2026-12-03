@@ -37,7 +37,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.7';
+export const APP_VERSION = '2.1.8';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 export const SUPER_ADMIN_PIN = '1443';
 
@@ -531,10 +531,8 @@ export async function syncProgressNow(forcePull = false): Promise<void> {
       applyCloudProgress(state.currentUser.username, remote.progress);
     } else {
       await syncService.saveProgress(state.authToken, buildProgressPayload());
-      if (forcePull) {
-        const cfg = await syncService.getAccessConfig().catch(() => undefined);
-        applyAccessConfig(cfg);
-      }
+      const cfg = await syncService.getAccessConfig().catch(() => undefined);
+      applyAccessConfig(cfg);
     }
     state.syncPending = false;
     state.syncStatus = 'synced';
@@ -555,8 +553,46 @@ export async function syncProgressNow(forcePull = false): Promise<void> {
   notifyRender();
 }
 
+let accessPushInFlight = false;
+let lastAccessRefreshAt = 0;
+
+export async function refreshAccessConfig(force = false): Promise<void> {
+  if (accessPushInFlight) return;
+  const now = Date.now();
+  if (!force && now - lastAccessRefreshAt < 4000) return;
+  lastAccessRefreshAt = now;
+  try {
+    const prevKey = JSON.stringify({
+      b: Array.from(state.lockedBooks).sort(),
+      m: Array.from(state.lockedMaterials).sort(),
+      q: Array.from(state.lockedQuizzes).sort(),
+      k: state.kajianMarkers
+    });
+    const cfg = await syncService.getAccessConfig();
+    applyAccessConfig(cfg);
+    const nextKey = JSON.stringify({
+      b: Array.from(state.lockedBooks).sort(),
+      m: Array.from(state.lockedMaterials).sort(),
+      q: Array.from(state.lockedQuizzes).sort(),
+      k: state.kajianMarkers
+    });
+    if (prevKey !== nextKey) {
+      saveState();
+      notifyRender();
+    }
+  } catch {
+    // Ignore transient offline refresh failure
+  }
+}
+
 export async function syncAccessConfigToCloud(): Promise<void> {
-  if (!state.isSuperAdmin || !state.authToken) return;
+  if (!state.isSuperAdmin) return;
+  if (!state.authToken) {
+    state.syncStatus = 'error';
+    state.syncMessage = 'Perlu masuk akun cloud Super Admin agar kunci soal tersimpan ke server.';
+    notifyRender();
+    return;
+  }
   const cfg: CloudAccessConfig = {
     updated_at: new Date().toISOString().slice(0, 10),
     locked_books: Array.from(state.lockedBooks),
@@ -564,13 +600,21 @@ export async function syncAccessConfigToCloud(): Promise<void> {
     locked_quizzes: Array.from(state.lockedQuizzes),
     kajian_markers: state.kajianMarkers
   };
+  accessPushInFlight = true;
   try {
-    await syncService.saveAccessConfig(state.authToken, cfg);
+    const savedCfg = await syncService.saveAccessConfig(state.authToken, cfg);
+    applyAccessConfig(savedCfg);
+    lastAccessRefreshAt = Date.now();
     state.syncStatus = 'synced';
     state.lastSyncAt = nowTimeStr();
+    state.syncMessage = '';
     saveState();
-  } catch {
-    state.syncStatus = 'offline';
+  } catch (err) {
+    state.syncStatus = 'error';
+    state.syncMessage =
+      err instanceof Error ? `Gagal menyimpan kunci ke server: ${err.message}` : 'Gagal menyimpan kunci ke server.';
+  } finally {
+    accessPushInFlight = false;
   }
   notifyRender();
 }
@@ -988,6 +1032,16 @@ export async function initializeApp(): Promise<void> {
   window.addEventListener('online', () => {
     if (state.authToken && state.currentUser && state.syncPending) {
       void syncProgressNow();
+    } else {
+      void refreshAccessConfig(true);
+    }
+  });
+  window.addEventListener('focus', () => {
+    void refreshAccessConfig();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      void refreshAccessConfig(true);
     }
   });
 
@@ -1004,14 +1058,7 @@ export async function initializeApp(): Promise<void> {
     if (state.authToken && state.currentUser) {
       void syncProgressNow(true);
     } else {
-      void syncService
-        .getAccessConfig()
-        .then((cfg) => {
-          applyAccessConfig(cfg);
-          saveState();
-          notifyRender();
-        })
-        .catch(() => {});
+      void refreshAccessConfig(true);
     }
 
     if (state.autoUpdateEnabled) {
@@ -1077,6 +1124,7 @@ export async function openBook(bookId: string): Promise<void> {
   state.screen = 'toc';
   saveState();
   notifyRender(true);
+  void refreshAccessConfig(true);
 }
 
 export async function removeOfflineBook(bookId: string): Promise<void> {

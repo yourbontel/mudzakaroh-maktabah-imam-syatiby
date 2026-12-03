@@ -1,11 +1,11 @@
 {
-  "version": "2.1.7",
-  "versionCode": 11,
+  "version": "2.1.8",
+  "versionCode": 12,
   "released_at": "2026-12-02",
   "min_native_version": "2.1.0",
   "apk_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases/latest/download/mudzakaroh-syatiby-native-release.apk",
   "release_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases",
   "bundle_url": "",
   "catalog_url": "./data/library.json",
-  "notes": "Hapus akun demo, ganti nama Super Admin menjadi Azhar Hajid, reset sandi pelajar dari panel Super Admin, serta nilai latihan (0-100) & papan nilai peserta."
+  "notes": "Sinkronisasi otomatis status kunci kitab/materi/soal & penanda kajian antar-akun saat membuka aplikasi, berpindah tab, atau membuka kitab."
 }

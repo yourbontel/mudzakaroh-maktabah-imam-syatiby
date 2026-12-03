@@ -20,6 +20,7 @@ import {
   logoutWithCloud,
   notifyRender,
   openBook,
+  refreshAccessConfig,
   registerStudentWithCloud,
   removeOfflineBook,
   runAppUpdate,
@@ -82,6 +83,9 @@ function switchScreen(scr: ScreenName): void {
   }
   state.confirmReset = false;
   notifyRender(true);
+  if (state.screen === 'library' || state.screen === 'toc' || state.screen === 'progress') {
+    void refreshAccessConfig();
+  }
   if (state.screen === 'progress' && state.authToken) {
     void loadLeaderboard();
     if (state.isSuperAdmin && state.adminUsers.length === 0) {
