@@ -42,7 +42,7 @@ import id.imamsyatiby.mudzakaroh.viewmodel.MainUiState
 fun LoginScreen(
     state: MainUiState,
     onSelectTheme: (AppTheme) -> Unit,
-    onLoginStudent: (String, String, Boolean) -> Unit,
+    onLoginStudent: (String, String) -> Unit,
     onRegisterStudent: (String, String, String, String) -> Unit,
     onLoginAdmin: (String) -> Unit
 ) {
@@ -176,7 +176,7 @@ fun LoginScreen(
                             value = loginUser,
                             onValueChange = { loginUser = it },
                             label = { Text("Username / Email", fontSize = 12.sp) },
-                            placeholder = { Text("Contoh: ahmad") },
+                            placeholder = { Text("Masukkan username atau email") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -192,7 +192,7 @@ fun LoginScreen(
                             Text(state.loginError, fontSize = 12.sp, color = p.errorText)
                         }
                         Button(
-                            onClick = { onLoginStudent(loginUser, loginPass, false) },
+                            onClick = { onLoginStudent(loginUser, loginPass) },
                             enabled = !state.authLoading,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = p.accent),
@@ -212,12 +212,6 @@ fun LoginScreen(
                             Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = p.gold, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Daftar Akun Pelajar Baru", color = p.textMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        TextButton(
-                            onClick = { onLoginStudent("", "", true) },
-                            modifier = Modifier.align(Alignment.CenterHorizontally)
-                        ) {
-                            Text("Coba Cepat dengan Akun Demo (ahmad / 1234)", fontSize = 12.sp, color = p.textMuted)
                         }
                     }
                 } else if (isStudentTab) {

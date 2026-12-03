@@ -475,12 +475,19 @@ fun QuizScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        val unitScore = (qCor * 100) / qTotal
                         Text("EVALUASI UNIT ${unit.unitNumber}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.gold)
                         Text(
-                            "$qCor / $qTotal Benar (${(qCor * 100) / qTotal}%)",
-                            fontSize = 22.sp,
+                            "Nilai $unitScore",
+                            fontSize = 26.sp,
                             fontWeight = FontWeight.Bold,
                             color = p.accentText
+                        )
+                        Text(
+                            "$qCor / $qTotal Jawaban Benar",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.textMuted
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(

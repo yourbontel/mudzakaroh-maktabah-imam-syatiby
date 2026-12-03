@@ -1,4 +1,12 @@
-import type { BookKajianMarkers, BookmarkItem, CurrentUser, FlaggedQuestionItem } from '../types/library';
+import type {
+  AdminManagedUser,
+  BookKajianMarkers,
+  BookmarkItem,
+  CurrentUser,
+  FlaggedQuestionItem,
+  LeaderboardEntry,
+  ScoreSummaryPayload
+} from '../types/library';
 
 export const DEFAULT_API_BASE_URL = 'https://elmumtaz.web-id.id/mudzakaroh-api/index.php';
 
@@ -7,6 +15,7 @@ export interface CloudProgressPayload {
   quizAnswers: Record<string, Record<number, number>>;
   bookmarks: Record<string, BookmarkItem>;
   flaggedQuestions: Record<string, FlaggedQuestionItem>;
+  scoreSummary?: ScoreSummaryPayload;
   preferences?: Record<string, unknown>;
   clientUpdatedAt: number;
 }
@@ -163,5 +172,36 @@ export const syncService = {
       body: cfg
     });
     return res.accessConfig;
+  },
+
+  async getLeaderboard(token: string): Promise<LeaderboardEntry[]> {
+    const res = await callApi<{ ok: boolean; leaderboard: LeaderboardEntry[] }>('get_leaderboard', {
+      method: 'GET',
+      token,
+      timeoutMs: 10000
+    });
+    return res.leaderboard || [];
+  },
+
+  async adminListUsers(token: string): Promise<AdminManagedUser[]> {
+    const res = await callApi<{ ok: boolean; users: AdminManagedUser[] }>('admin_list_users', {
+      method: 'GET',
+      token,
+      timeoutMs: 10000
+    });
+    return res.users || [];
+  },
+
+  async adminResetUserPassword(
+    token: string,
+    target: { userId?: number; username?: string },
+    newPassword: string
+  ): Promise<string> {
+    const res = await callApi<{ ok: boolean; message?: string }>('admin_reset_user_password', {
+      method: 'POST',
+      token,
+      body: { ...target, newPassword }
+    });
+    return res.message || 'Kata sandi pelajar berhasil direset.';
   }
 };

@@ -283,9 +283,13 @@ switch ($action) {
                 'classCode' => $session['class_code'],
             ];
         } else {
-            $stmt = $pdo->prepare('SELECT * FROM mudzakaroh_users WHERE username = ? LIMIT 1');
-            $stmt->execute(['ahmad']);
+            $stmt = $pdo->query('SELECT * FROM mudzakaroh_users WHERE is_admin = 1 ORDER BY id ASC LIMIT 1');
             $row = $stmt->fetch();
+            if (!$row) {
+                $stmt = $pdo->prepare('SELECT * FROM mudzakaroh_users WHERE username = ? LIMIT 1');
+                $stmt->execute(['azhar']);
+                $row = $stmt->fetch();
+            }
             if (!$row) {
                 $stmt = $pdo->query('SELECT * FROM mudzakaroh_users ORDER BY id ASC LIMIT 1');
                 $row = $stmt->fetch();
@@ -297,8 +301,8 @@ switch ($action) {
                 'isAdmin' => true,
                 'canAdmin' => true,
                 'username' => $row['username'],
-                'name' => $row['name'],
-                'classCode' => $row['class_code'],
+                'name' => $row['name'] ?: 'Azhar Hajid',
+                'classCode' => $row['class_code'] ?: 'Maktabah Imam Syatiby',
             ];
         }
 
@@ -364,14 +368,18 @@ switch ($action) {
         $quizAnswers = is_array($body['quizAnswers'] ?? null) ? $body['quizAnswers'] : new stdClass();
         $bookmarks = is_array($body['bookmarks'] ?? null) ? $body['bookmarks'] : new stdClass();
         $flaggedQuestions = is_array($body['flaggedQuestions'] ?? null) ? $body['flaggedQuestions'] : new stdClass();
-        $preferences = is_array($body['preferences'] ?? null) ? $body['preferences'] : new stdClass();
+        $preferences = is_array($body['preferences'] ?? null) ? $body['preferences'] : [];
+        if (is_array($body['scoreSummary'] ?? null)) {
+            $preferences['scoreSummary'] = $body['scoreSummary'];
+        }
+        $preferencesOut = count($preferences) > 0 ? $preferences : new stdClass();
         $clientUpdatedAt = (int) ($body['clientUpdatedAt'] ?? round(microtime(true) * 1000));
 
         $completedJson = json_encode($completedUnits, JSON_UNESCAPED_UNICODE);
         $quizJson = json_encode($quizAnswers, JSON_UNESCAPED_UNICODE);
         $bmJson = json_encode($bookmarks, JSON_UNESCAPED_UNICODE);
         $flagJson = json_encode($flaggedQuestions, JSON_UNESCAPED_UNICODE);
-        $prefJson = json_encode($preferences, JSON_UNESCAPED_UNICODE);
+        $prefJson = json_encode($preferencesOut, JSON_UNESCAPED_UNICODE);
 
         $chk = $pdo->prepare('SELECT user_id FROM mudzakaroh_progress WHERE user_id = ? LIMIT 1');
         $chk->execute([$userId]);
@@ -400,6 +408,146 @@ switch ($action) {
             'ok' => true,
             'saved_at' => gmdate('c'),
             'clientUpdatedAt' => $clientUpdatedAt,
+        ]);
+        break;
+    }
+
+    case 'get_leaderboard': {
+        $session = authenticateSession($pdo);
+        if (!$session) {
+            respond(401, ['ok' => false, 'error' => 'Sesi tidak valid atau telah berakhir.']);
+        }
+        $stmt = $pdo->query('
+            SELECT u.username, u.name, u.class_code,
+                   p.completed_units_json, p.quiz_answers_json, p.preferences_json, p.updated_at
+            FROM mudzakaroh_users u
+            LEFT JOIN mudzakaroh_progress p ON p.user_id = u.id
+        ');
+        $entries = [];
+        while ($row = $stmt->fetch()) {
+            $prefs = json_decode((string) ($row['preferences_json'] ?? ''), true);
+            $summary = is_array($prefs['scoreSummary'] ?? null) ? $prefs['scoreSummary'] : null;
+            $completedArr = json_decode((string) ($row['completed_units_json'] ?? ''), true);
+            $completedCount = is_array($completedArr) ? count($completedArr) : 0;
+            $quizArr = json_decode((string) ($row['quiz_answers_json'] ?? ''), true);
+
+            $totalCorrect = 0;
+            $totalAnswered = 0;
+            $totalQuestions = 0;
+            $score = 0;
+            $books = new stdClass();
+
+            if ($summary) {
+                $totalCorrect = (int) ($summary['totalCorrect'] ?? 0);
+                $totalAnswered = (int) ($summary['totalAnswered'] ?? 0);
+                $totalQuestions = (int) ($summary['totalQuestions'] ?? 0);
+                $score = (int) ($summary['score'] ?? ($totalAnswered > 0 ? round(($totalCorrect / $totalAnswered) * 100) : 0));
+                if (isset($summary['completedUnits'])) {
+                    $completedCount = (int) $summary['completedUnits'];
+                }
+                if (is_array($summary['books'] ?? null) && count($summary['books']) > 0) {
+                    $books = $summary['books'];
+                }
+            } elseif (is_array($quizArr)) {
+                foreach ($quizArr as $ansMap) {
+                    if (is_array($ansMap)) {
+                        $totalAnswered += count($ansMap);
+                    }
+                }
+            }
+
+            if ($totalAnswered > 0 || $completedCount > 0) {
+                $entries[] = [
+                    'username' => $row['username'],
+                    'name' => $row['name'],
+                    'classCode' => $row['class_code'],
+                    'totalCorrect' => $totalCorrect,
+                    'totalAnswered' => $totalAnswered,
+                    'totalQuestions' => $totalQuestions,
+                    'score' => $score,
+                    'completedUnits' => $completedCount,
+                    'books' => $books,
+                    'updatedAt' => (string) ($row['updated_at'] ?? ''),
+                ];
+            }
+        }
+
+        usort($entries, function (array $a, array $b): int {
+            if ($b['totalCorrect'] !== $a['totalCorrect']) return $b['totalCorrect'] <=> $a['totalCorrect'];
+            if ($b['score'] !== $a['score']) return $b['score'] <=> $a['score'];
+            if ($b['completedUnits'] !== $a['completedUnits']) return $b['completedUnits'] <=> $a['completedUnits'];
+            return strcmp((string) $a['name'], (string) $b['name']);
+        });
+
+        respond(200, [
+            'ok' => true,
+            'leaderboard' => $entries,
+        ]);
+        break;
+    }
+
+    case 'admin_list_users': {
+        $session = authenticateSession($pdo);
+        if (!$session || (((int) $session['is_admin_session']) !== 1 && ((int) $session['is_admin']) !== 1)) {
+            respond(403, ['ok' => false, 'error' => 'Akses ditolak. Memerlukan sesi Super Admin.']);
+        }
+        $stmt = $pdo->query('SELECT id, username, name, class_code, is_admin, created_at FROM mudzakaroh_users ORDER BY name ASC, id ASC');
+        $users = [];
+        while ($row = $stmt->fetch()) {
+            $users[] = [
+                'id' => (int) $row['id'],
+                'username' => $row['username'],
+                'name' => $row['name'],
+                'classCode' => $row['class_code'],
+                'isAdmin' => ((int) $row['is_admin']) === 1,
+                'createdAt' => (string) ($row['created_at'] ?? ''),
+            ];
+        }
+        respond(200, [
+            'ok' => true,
+            'users' => $users,
+        ]);
+        break;
+    }
+
+    case 'admin_reset_user_password': {
+        $session = authenticateSession($pdo);
+        if (!$session || (((int) $session['is_admin_session']) !== 1 && ((int) $session['is_admin']) !== 1)) {
+            respond(403, ['ok' => false, 'error' => 'Akses ditolak. Memerlukan sesi Super Admin.']);
+        }
+        $body = readJsonBody();
+        $targetUsername = strtolower(trim((string) ($body['username'] ?? '')));
+        $targetId = (int) ($body['userId'] ?? 0);
+        $newPassword = (string) ($body['newPassword'] ?? '');
+
+        if ((!$targetUsername && $targetId <= 0) || strlen($newPassword) < 4) {
+            respond(400, ['ok' => false, 'error' => 'Pilih akun pelajar dan masukkan kata sandi baru minimal 4 karakter.']);
+        }
+
+        if ($targetId > 0) {
+            $stmt = $pdo->prepare('SELECT id, username, name FROM mudzakaroh_users WHERE id = ? LIMIT 1');
+            $stmt->execute([$targetId]);
+        } else {
+            $stmt = $pdo->prepare('SELECT id, username, name FROM mudzakaroh_users WHERE username = ? LIMIT 1');
+            $stmt->execute([$targetUsername]);
+        }
+        $target = $stmt->fetch();
+        if (!$target) {
+            respond(404, ['ok' => false, 'error' => 'Akun pelajar tidak ditemukan.']);
+        }
+
+        $upd = $pdo->prepare('UPDATE mudzakaroh_users SET password_hash = ? WHERE id = ?');
+        $upd->execute([password_hash($newPassword, PASSWORD_DEFAULT), (int) $target['id']]);
+
+        // Putuskan sesi lama pelajar jika bukan akun sendiri agar login ulang dengan sandi baru
+        if ((int) $target['id'] !== (int) $session['user_id']) {
+            $del = $pdo->prepare('DELETE FROM mudzakaroh_sessions WHERE user_id = ?');
+            $del->execute([(int) $target['id']]);
+        }
+
+        respond(200, [
+            'ok' => true,
+            'message' => 'Kata sandi untuk ' . $target['name'] . ' (' . $target['username'] . ') berhasil direset.',
         ]);
         break;
     }

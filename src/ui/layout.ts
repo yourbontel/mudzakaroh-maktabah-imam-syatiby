@@ -21,6 +21,7 @@ import {
   Flag,
   GraduationCap,
   HelpCircle,
+  KeyRound,
   Languages,
   Lock,
   LogIn,
@@ -30,8 +31,10 @@ import {
   Shield,
   ShieldCheck,
   Signal,
+  Trophy,
   Unlock,
   UserPlus,
+  Users,
   Wifi,
   X
 } from 'lucide';
@@ -58,6 +61,7 @@ const APP_ICONS = {
   Flag,
   GraduationCap,
   HelpCircle,
+  KeyRound,
   Languages,
   Lock,
   LogIn,
@@ -67,8 +71,10 @@ const APP_ICONS = {
   Shield,
   ShieldCheck,
   Signal,
+  Trophy,
   Unlock,
   UserPlus,
+  Users,
   Wifi,
   X
 };
@@ -300,6 +306,36 @@ export function renderAdminModal(): void {
     `;
     return;
   }
+  if (state.resetTargetUser && state.isSuperAdmin) {
+    const u = state.resetTargetUser;
+    host.innerHTML = `
+      <div class="absolute inset-0 bg-black/50 z-30 flex items-center justify-center p-5">
+        <div class="w-full max-w-[340px] bg-paper border border-hairline rounded-2xl p-4 space-y-3 shadow-xl">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i data-lucide="key-round" class="w-4 h-4 text-emeraldDeep"></i>
+              <h3 class="text-sm font-bold text-ink">Reset Kata Sandi Pelajar</h3>
+            </div>
+            <button onclick="closeResetPasswordModal()" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-2.5 rounded-xl bg-ivory border border-hairline text-xs">
+            <p class="font-bold text-ink">${escapeHtml(u.name)}</p>
+            <p class="text-[11px] text-inkMuted">@${escapeHtml(u.username)} • ${escapeHtml(u.classCode)}</p>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Kata Sandi Baru (Min. 4 karakter)</label>
+            <input type="text" value="${escapeHtml(state.resetNewPassword)}" oninput="setResetNewPassword(this.value)" onkeydown="if(event.key==='Enter')confirmResetStudentPassword()" placeholder="Masukkan kata sandi baru..." class="w-full px-3 py-2 rounded-xl border border-hairline text-xs focus:outline-none focus:border-emeraldDeep" />
+            ${state.resetPasswordMessage ? `<p class="text-[11px] text-[#B91C1C] mt-1 font-medium">${escapeHtml(state.resetPasswordMessage)}</p>` : ''}
+          </div>
+          <div class="flex gap-2 pt-1">
+            <button onclick="closeResetPasswordModal()" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>
+            <button onclick="confirmResetStudentPassword()" ${state.resetPasswordLoading ? 'disabled' : ''} class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">${state.resetPasswordLoading ? 'Menyimpan...' : 'Simpan Sandi'}</button>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
   if (!state.showAdminModal) {
     host.innerHTML = '';
     return;
@@ -314,10 +350,10 @@ export function renderAdminModal(): void {
           </div>
           <button onclick="closeAdminModal()" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
-        <p class="text-xs text-inkMuted leading-relaxed">Akun Super Admin dapat mengunci/membuka akses kitab serta menandai halaman kajian majelis.</p>
+        <p class="text-xs text-inkMuted leading-relaxed">Akun Super Admin dapat mengunci/membuka akses kitab, menandai halaman kajian, serta mereset sandi pelajar.</p>
         <div>
-          <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">PIN Super Admin (Demo: 1443)</label>
-          <input type="password" inputmode="numeric" value="${escapeHtml(state.adminPinInput)}" oninput="updateAdminPinInput(this.value)" onkeydown="if(event.key==='Enter')submitAdminLogin()" placeholder="Masukkan PIN 1443..." class="w-full px-3 py-2 rounded-xl border border-hairline text-sm tracking-widest focus:outline-none" />
+          <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">PIN / Kata Sandi Super Admin</label>
+          <input type="password" inputmode="numeric" value="${escapeHtml(state.adminPinInput)}" oninput="updateAdminPinInput(this.value)" onkeydown="if(event.key==='Enter')submitAdminLogin()" placeholder="Masukkan PIN Super Admin..." class="w-full px-3 py-2 rounded-xl border border-hairline text-sm tracking-widest focus:outline-none" />
           ${state.adminPinError ? `<p class="text-[11px] text-[#B91C1C] mt-1 font-medium">${escapeHtml(state.adminPinError)}</p>` : ''}
         </div>
         <div class="flex gap-2 pt-1">

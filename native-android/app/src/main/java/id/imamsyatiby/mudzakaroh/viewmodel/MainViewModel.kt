@@ -77,9 +77,16 @@ data class MainUiState(
     val bookmarks: Map<String, BookmarkItem> = emptyMap(),
     val flaggedQuestions: Map<String, FlaggedQuestionItem> = emptyMap(),
     val accessConfig: AccessConfig = AccessConfig(),
-    val registeredStudents: List<LocalStudentCredential> = listOf(
-        LocalStudentCredential("ahmad", "1234", "Ahmad Fauzi", "Halaqah Ushul-01")
-    ),
+    val registeredStudents: List<LocalStudentCredential> = emptyList(),
+    val leaderboard: List<LeaderboardEntry> = emptyList(),
+    val leaderboardLoading: Boolean = false,
+    val leaderboardError: String = "",
+    val leaderboardBookFilter: String = "all",
+    val adminUsers: List<AdminManagedUser> = emptyList(),
+    val adminUsersLoading: Boolean = false,
+    val adminUsersError: String = "",
+    val resetPasswordLoading: Boolean = false,
+    val resetPasswordMessage: String = "",
     val syncStatus: SyncStatus = SyncStatus.OFFLINE,
     val syncPending: Boolean = false,
     val lastSyncAt: String = "",
@@ -251,6 +258,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return BookProgressStats(completed, totalUnits, totalEx, answered, correct)
     }
 
+    fun buildScoreSummary(): ScoreSummaryPayload {
+        val st = _uiState.value
+        val books = mutableMapOf<String, ScoreBookSummary>()
+        var totalCorrect = 0
+        var totalAnswered = 0
+        var totalQuestions = 0
+        var completedUnits = 0
+
+        st.catalog?.books.orEmpty().forEach { meta ->
+            val bd = st.booksData[meta.bookId]
+            var bCorrect = 0
+            var bAnswered = 0
+            var bCompleted = 0
+            val bTotalQ = bd?.units?.values?.sumOf { it.exercises.size } ?: meta.stats.totalExercises
+            val unitScores = mutableMapOf<String, ScoreUnitSummary>()
+
+            if (bd != null) {
+                bd.units.values.forEach { u ->
+                    if (st.completedUnits.contains(uKey(meta.bookId, u.unitId))) {
+                        bCompleted++
+                    }
+                    val (uTotal, uAns, uCor) = getUnitQuizStats(meta.bookId, u.unitId)
+                    bCorrect += uCor
+                    bAnswered += uAns
+                    if (uAns > 0) {
+                        unitScores[u.unitId] = ScoreUnitSummary(
+                            unitNumber = u.unitNumber,
+                            unitTitle = u.titleId,
+                            correct = uCor,
+                            answered = uAns,
+                            total = uTotal,
+                            score = Math.round((uCor * 100.0) / uAns).toInt()
+                        )
+                    }
+                }
+            } else {
+                bCompleted = st.completedUnits.count { it.startsWith("${meta.bookId}::") }
+            }
+
+            totalCorrect += bCorrect
+            totalAnswered += bAnswered
+            totalQuestions += bTotalQ
+            completedUnits += bCompleted
+
+            if (bAnswered > 0 || bCompleted > 0) {
+                books[meta.bookId] = ScoreBookSummary(
+                    bookTitle = meta.titleId,
+                    category = meta.category,
+                    correct = bCorrect,
+                    answered = bAnswered,
+                    totalQuestions = bTotalQ,
+                    score = if (bAnswered > 0) Math.round((bCorrect * 100.0) / bAnswered).toInt() else 0,
+                    completedUnits = bCompleted,
+                    units = unitScores
+                )
+            }
+        }
+
+        return ScoreSummaryPayload(
+            totalCorrect = totalCorrect,
+            totalAnswered = totalAnswered,
+            totalQuestions = totalQuestions,
+            score = if (totalAnswered > 0) Math.round((totalCorrect * 100.0) / totalAnswered).toInt() else 0,
+            completedUnits = completedUnits,
+            books = books
+        )
+    }
+
     fun setTheme(theme: AppTheme) {
         _uiState.update { it.copy(appTheme = theme) }
         persistState()
@@ -280,6 +355,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             screen
         }
         _uiState.update { it.copy(screen = resolved) }
+        if (resolved == AppScreen.PROGRESS) {
+            loadLeaderboard()
+            if (st.currentUser?.isAdmin == true) {
+                loadAdminUsers()
+            }
+        }
     }
 
     fun handleHardwareBack(): Boolean {
@@ -691,10 +772,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }.toString(2)
     }
 
-    fun loginStudent(usernameInput: String, passwordInput: String, useDemo: Boolean = false) {
+    fun loginStudent(usernameInput: String, passwordInput: String) {
         if (_uiState.value.authLoading) return
-        val uname = if (useDemo) "ahmad" else usernameInput.trim().lowercase()
-        val pass = if (useDemo) "1234" else passwordInput.trim()
+        val uname = usernameInput.trim().lowercase()
+        val pass = passwordInput.trim()
 
         if (uname.isBlank() || pass.isBlank()) {
             _uiState.update { it.copy(loginError = "Masukkan username/email dan kata sandi.") }
@@ -723,7 +804,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         authLoading = false,
-                        loginError = "Akun belum terdaftar atau kata sandi salah. Silakan daftar akun baru atau coba Akun Demo (ahmad / 1234)."
+                        loginError = "Username atau kata sandi salah. Silakan periksa kembali atau daftar akun pelajar baru."
                     )
                 }
                 return@launch
@@ -840,6 +921,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val res = syncRepo.adminLogin(pin, _uiState.value.authToken.ifBlank { null })
                 _uiState.update { it.copy(localAdminPin = pin) }
                 applyCloudAuthSuccess(res, forceAdmin = true, closeModal = true)
+                if (_uiState.value.screen == AppScreen.PROGRESS) {
+                    loadAdminUsers()
+                }
                 return@launch
             } catch (e: ApiException) {
                 if (e.statusCode == 401) {
@@ -859,9 +943,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (pin == _uiState.value.localAdminPin) {
                 _uiState.update { cur ->
                     val user = cur.currentUser?.copy(isAdmin = true, canAdmin = true) ?: UserAccount(
-                        username = "ahmad",
-                        name = "Ahmad Fauzi",
-                        classCode = "Halaqah Ushul-01",
+                        username = "azhar",
+                        name = "Azhar Hajid",
+                        classCode = "Maktabah Imam Syatiby",
                         isAdmin = true,
                         canAdmin = true
                     )
@@ -979,10 +1063,96 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 authToken = "",
                 currentUser = null,
                 loginError = "",
+                leaderboard = emptyList(),
+                leaderboardError = "",
+                adminUsers = emptyList(),
+                adminUsersError = "",
+                resetPasswordMessage = "",
                 syncStatus = SyncStatus.OFFLINE
             )
         }
         persistState()
+    }
+
+    fun setLeaderboardBookFilter(bookId: String) {
+        _uiState.update { it.copy(leaderboardBookFilter = bookId) }
+    }
+
+    fun loadLeaderboard() {
+        val st = _uiState.value
+        if (st.authToken.isBlank() || st.currentUser == null) {
+            _uiState.update { it.copy(leaderboardError = "Masuk akun cloud untuk melihat papan nilai peserta.") }
+            return
+        }
+        if (st.leaderboardLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(leaderboardLoading = true, leaderboardError = "") }
+            try {
+                val items = syncRepo.getLeaderboard(st.authToken)
+                _uiState.update { it.copy(leaderboard = items, leaderboardLoading = false, leaderboardError = "") }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        leaderboardLoading = false,
+                        leaderboardError = e.message ?: "Gagal memuat papan nilai."
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadAdminUsers() {
+        val st = _uiState.value
+        if (st.currentUser?.isAdmin != true || st.authToken.isBlank()) {
+            _uiState.update { it.copy(adminUsersError = "Memerlukan sesi Super Admin terhubung ke server.") }
+            return
+        }
+        if (st.adminUsersLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(adminUsersLoading = true, adminUsersError = "") }
+            try {
+                val list = syncRepo.adminListUsers(st.authToken)
+                _uiState.update { it.copy(adminUsers = list, adminUsersLoading = false, adminUsersError = "") }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        adminUsersLoading = false,
+                        adminUsersError = e.message ?: "Gagal memuat daftar pelajar."
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearResetPasswordMessage() {
+        _uiState.update { it.copy(resetPasswordMessage = "") }
+    }
+
+    fun resetStudentPassword(user: AdminManagedUser, newPasswordInput: String, onDone: (Boolean, String) -> Unit) {
+        val st = _uiState.value
+        val newPass = newPasswordInput.trim()
+        if (st.currentUser?.isAdmin != true || st.authToken.isBlank()) {
+            onDone(false, "Memerlukan sesi Super Admin yang tersinkron ke server.")
+            return
+        }
+        if (newPass.length < 4) {
+            onDone(false, "Kata sandi baru minimal 4 karakter.")
+            return
+        }
+        if (st.resetPasswordLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(resetPasswordLoading = true, resetPasswordMessage = "") }
+            try {
+                val msg = syncRepo.adminResetUserPassword(st.authToken, user.id, user.username, newPass)
+                _uiState.update { it.copy(resetPasswordLoading = false, resetPasswordMessage = msg) }
+                Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
+                onDone(true, msg)
+            } catch (e: Exception) {
+                val errMsg = e.message ?: "Gagal mereset kata sandi."
+                _uiState.update { it.copy(resetPasswordLoading = false, resetPasswordMessage = errMsg) }
+                onDone(false, errMsg)
+            }
+        }
     }
 
     fun toggleBookLock(bookId: String) {
@@ -1295,7 +1465,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             completedUnits = cur.completedUnits,
                             quizAnswers = cur.quizAnswers,
                             bookmarks = cur.bookmarks,
-                            flaggedQuestions = cur.flaggedQuestions
+                            flaggedQuestions = cur.flaggedQuestions,
+                            scoreSummary = buildScoreSummary()
                         )
                     )
                     if (forcePull) {
@@ -1616,9 +1787,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         s.optString("name", ""),
                         s.optString("classCode", "Pelajar")
                     )
-                }
+                }.filterNot { it.username == "ahmad" && it.password == "1234" && it.name == "Ahmad Fauzi" }
             } else {
-                listOf(LocalStudentCredential("ahmad", "1234", "Ahmad Fauzi", "Halaqah Ushul-01"))
+                emptyList()
             }
 
             MainUiState(

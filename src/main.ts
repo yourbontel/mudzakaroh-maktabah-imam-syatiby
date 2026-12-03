@@ -13,6 +13,8 @@ import {
   initializeApp,
   isMaterialLocked,
   isQuizLocked,
+  loadAdminUsers,
+  loadLeaderboard,
   loginAdminWithCloud,
   loginStudentWithCloud,
   logoutWithCloud,
@@ -25,6 +27,7 @@ import {
   saveState,
   scheduleCloudSync,
   state,
+  submitResetStudentPassword,
   subscribe,
   syncAccessConfigToCloud,
   syncProgressNow,
@@ -79,6 +82,12 @@ function switchScreen(scr: ScreenName): void {
   }
   state.confirmReset = false;
   notifyRender(true);
+  if (state.screen === 'progress' && state.authToken) {
+    void loadLeaderboard();
+    if (state.isSuperAdmin && state.adminUsers.length === 0) {
+      void loadAdminUsers();
+    }
+  }
 }
 
 function handleNavPrimary(): void {
@@ -348,9 +357,9 @@ function logoutSuperAdmin(): void {
       state.currentUser = {
         role: 'student',
         canAdmin: true,
-        username: 'ahmad',
-        name: 'Ahmad Fauzi',
-        classCode: 'Halaqah Ushul-01'
+        username: 'azhar',
+        name: 'Azhar Hajid',
+        classCode: 'Maktabah Imam Syatiby'
       };
     }
   }
@@ -505,8 +514,8 @@ function updateAuthField(
   state[field] = value;
 }
 
-function submitStudentLogin(useDemo = false): void {
-  void loginStudentWithCloud(useDemo);
+function submitStudentLogin(): void {
+  void loginStudentWithCloud();
 }
 
 function submitStudentRegister(): void {
@@ -519,6 +528,52 @@ function submitAdminPanelLogin(): void {
 
 function logoutAccount(): void {
   logoutWithCloud();
+}
+
+function setLeaderboardFilter(bookId: string): void {
+  state.leaderboardBookFilter = bookId;
+  notifyRender();
+}
+
+function toggleLeaderboardExpand(username: string): void {
+  state.expandedLeaderboardUser = state.expandedLeaderboardUser === username ? null : username;
+  notifyRender();
+}
+
+function refreshLeaderboard(): void {
+  void loadLeaderboard();
+}
+
+function refreshAdminUsers(): void {
+  void loadAdminUsers();
+}
+
+function setAdminUserSearch(val: string): void {
+  state.adminUserSearch = val;
+  renderMainAndIcons();
+}
+
+function openResetPasswordModal(userId: number): void {
+  const found = state.adminUsers.find((u) => u.id === userId) || null;
+  if (!found) return;
+  state.resetTargetUser = found;
+  state.resetNewPassword = '';
+  state.resetPasswordMessage = '';
+  notifyRender();
+}
+
+function closeResetPasswordModal(): void {
+  state.resetTargetUser = null;
+  state.resetNewPassword = '';
+  notifyRender();
+}
+
+function setResetNewPassword(val: string): void {
+  state.resetNewPassword = val;
+}
+
+function confirmResetStudentPassword(): void {
+  void submitResetStudentPassword();
 }
 
 function toggleAutoUpdate(): void {
@@ -617,6 +672,15 @@ Object.assign(window, {
   submitStudentRegister,
   submitAdminPanelLogin,
   logoutAccount,
+  setLeaderboardFilter,
+  toggleLeaderboardExpand,
+  refreshLeaderboard,
+  refreshAdminUsers,
+  setAdminUserSearch,
+  openResetPasswordModal,
+  closeResetPasswordModal,
+  setResetNewPassword,
+  confirmResetStudentPassword,
   toggleAutoUpdate,
   checkAppUpdate: (silent?: boolean) => void checkAppUpdate(Boolean(silent)),
   runAppUpdate: () => void runAppUpdate(),

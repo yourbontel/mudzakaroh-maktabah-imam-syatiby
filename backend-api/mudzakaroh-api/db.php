@@ -169,11 +169,27 @@ function initSqliteTables(PDO $pdo): void
 
 function seedInitialData(PDO $pdo): void
 {
-    $stmt = $pdo->prepare('SELECT id FROM mudzakaroh_users WHERE username = ? LIMIT 1');
-    $stmt->execute(['ahmad']);
-    if (!$stmt->fetch()) {
-        $ins = $pdo->prepare('INSERT INTO mudzakaroh_users (username, password_hash, name, class_code, is_admin) VALUES (?, ?, ?, ?, 0)');
-        $ins->execute(['ahmad', password_hash('1234', PASSWORD_DEFAULT), 'Ahmad Fauzi', 'Halaqah Ushul-01']);
+    // Hapus akun demo bawaan (ahmad / 1234) jika masih ada
+    $demoStmt = $pdo->prepare('SELECT id, password_hash FROM mudzakaroh_users WHERE username = ? AND name = ? AND is_admin = 0 LIMIT 1');
+    $demoStmt->execute(['ahmad', 'Ahmad Fauzi']);
+    $demoRow = $demoStmt->fetch();
+    if ($demoRow && password_verify('1234', (string) $demoRow['password_hash'])) {
+        $delDemo = $pdo->prepare('DELETE FROM mudzakaroh_users WHERE id = ?');
+        $delDemo->execute([(int) $demoRow['id']]);
+    }
+
+    // Pastikan tersedia akun Super Admin Azhar Hajid jika belum ada admin
+    $admStmt = $pdo->query('SELECT id FROM mudzakaroh_users WHERE is_admin = 1 LIMIT 1');
+    if (!$admStmt->fetch()) {
+        $chkAzhar = $pdo->prepare('SELECT id FROM mudzakaroh_users WHERE username = ? LIMIT 1');
+        $chkAzhar->execute(['azhar']);
+        if ($chkAzhar->fetch()) {
+            $updAzhar = $pdo->prepare('UPDATE mudzakaroh_users SET is_admin = 1, name = ? WHERE username = ?');
+            $updAzhar->execute(['Azhar Hajid', 'azhar']);
+        } else {
+            $ins = $pdo->prepare('INSERT INTO mudzakaroh_users (username, password_hash, name, class_code, is_admin) VALUES (?, ?, ?, ?, 1)');
+            $ins->execute(['azhar', password_hash(bin2hex(random_bytes(8)), PASSWORD_DEFAULT), 'Azhar Hajid', 'Maktabah Imam Syatiby']);
+        }
     }
 
     $cfgStmt = $pdo->query('SELECT id FROM mudzakaroh_access_config WHERE id = 1 LIMIT 1');
@@ -183,6 +199,7 @@ function seedInitialData(PDO $pdo): void
             'locked_books' => [],
             'locked_materials' => [],
             'locked_quizzes' => [],
+            'kajian_markers' => new stdClass(),
         ], JSON_UNESCAPED_UNICODE);
         $insCfg = $pdo->prepare('INSERT INTO mudzakaroh_access_config (id, config_json, updated_by) VALUES (1, ?, ?)');
         $insCfg->execute([$defaultCfg, 'system']);

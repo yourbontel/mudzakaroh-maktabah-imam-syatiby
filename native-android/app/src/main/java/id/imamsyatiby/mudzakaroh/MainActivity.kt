@@ -121,7 +121,7 @@ fun MudzakarohAppRoot(
             LoginScreen(
                 state = state,
                 onSelectTheme = { vm.setTheme(it) },
-                onLoginStudent = { u, pass, demo -> vm.loginStudent(u, pass, demo) },
+                onLoginStudent = { u, pass -> vm.loginStudent(u, pass) },
                 onRegisterStudent = { n, u, c, pass -> vm.registerStudent(n, u, c, pass) },
                 onLoginAdmin = { pin -> vm.loginAdmin(pin, fromModal = false) }
             )

@@ -1,9 +1,10 @@
-import { getAllBooksStats, getBookStats, state } from '../state/store';
+import { buildScoreSummary, getAllBooksStats, getBookStats, state } from '../state/store';
 import { escapeHtml } from '../utils/formatters';
 
 export function renderProgress(): string {
   const catalog = state.catalog;
   const g = getAllBooksStats();
+  const myScore = buildScoreSummary();
   const readPct = Math.round((g.completed / Math.max(1, g.totalUnits)) * 100);
   const acc = g.answered > 0 ? Math.round((g.correct / g.answered) * 100) : 0;
 
@@ -11,6 +12,7 @@ export function renderProgress(): string {
     .map((b) => {
       const s = getBookStats(b.book_id);
       const pct = Math.round((s.completed / Math.max(1, s.totalUnits)) * 100);
+      const bookScore = s.answered > 0 ? Math.round((s.correct / s.answered) * 100) : 0;
       const isDl = state.downloadedBooks.has(b.book_id);
       return `
         <div class="py-3 first:pt-0 last:pb-0">
@@ -22,7 +24,9 @@ export function renderProgress(): string {
             <div class="h-full bg-emeraldDeep rounded-full" style="width: ${pct}%"></div>
           </div>
           <div class="flex items-center justify-between text-[10px] text-inkLight mt-1">
-            <span>${escapeHtml(b.category)} • Latihan: ${s.correct}/${s.totalEx} benar</span>
+            <span>${escapeHtml(b.category)} • ${
+              s.answered > 0 ? `Nilai ${bookScore} • ` : ''
+            }Latihan: ${s.correct}/${s.totalEx} benar</span>
             <div class="flex items-center gap-2.5">
               ${
                 isDl
@@ -48,6 +52,41 @@ export function renderProgress(): string {
         : state.syncStatus === 'error'
           ? state.syncMessage || 'Gagal sinkronisasi'
           : state.syncMessage || 'Mode Offline (tersimpan lokal)';
+
+  const lbFilter = state.leaderboardBookFilter || 'all';
+  const lbRows = state.leaderboard
+    .map((entry) => {
+      const bookStat = lbFilter !== 'all' ? entry.books?.[lbFilter] : undefined;
+      const correct = lbFilter === 'all' ? entry.totalCorrect : bookStat?.correct || 0;
+      const answered = lbFilter === 'all' ? entry.totalAnswered : bookStat?.answered || 0;
+      const score = lbFilter === 'all' ? entry.score : bookStat?.score || 0;
+      const completedUnits = lbFilter === 'all' ? entry.completedUnits : bookStat?.completedUnits || 0;
+      return {
+        entry,
+        correct,
+        answered,
+        score,
+        completedUnits
+      };
+    })
+    .filter((row) => lbFilter === 'all' || row.answered > 0 || row.completedUnits > 0)
+    .sort((a, b) => {
+      if (b.correct !== a.correct) return b.correct - a.correct;
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.completedUnits !== a.completedUnits) return b.completedUnits - a.completedUnits;
+      return a.entry.name.localeCompare(b.entry.name);
+    });
+
+  const adminQuery = state.adminUserSearch.trim().toLowerCase();
+  const filteredAdminUsers = state.adminUsers.filter((u) => {
+    if (u.isAdmin) return false;
+    if (!adminQuery) return true;
+    return (
+      u.name.toLowerCase().includes(adminQuery) ||
+      u.username.toLowerCase().includes(adminQuery) ||
+      u.classCode.toLowerCase().includes(adminQuery)
+    );
+  });
 
   return `
     <div class="p-4 space-y-3">
@@ -107,6 +146,73 @@ export function renderProgress(): string {
         }
       </div>
 
+      ${
+        state.isSuperAdmin
+          ? `
+        <div class="bg-paper border border-hairline rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-inkLight flex items-center gap-1.5">
+              <i data-lucide="users" class="w-3.5 h-3.5 text-goldMuted"></i>
+              Kelola &amp; Reset Sandi Pelajar
+            </h3>
+            <button onclick="refreshAdminUsers()" ${state.adminUsersLoading ? 'disabled' : ''} class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink hover:border-emeraldDeep">
+              ${state.adminUsersLoading ? 'Memuat...' : 'Muat Ulang'}
+            </button>
+          </div>
+          ${
+            state.resetPasswordMessage
+              ? `<div class="rounded-xl px-3 py-2 text-[11px] font-medium bg-emeraldSoft text-emeraldDeep border border-emeraldDeep/20">${escapeHtml(state.resetPasswordMessage)}</div>`
+              : ''
+          }
+          ${
+            state.adminUsersError
+              ? `<p class="text-[11px] text-[#B91C1C]">${escapeHtml(state.adminUsersError)}</p>`
+              : !state.authToken
+                ? `<p class="text-[11px] text-inkMuted">Hubungkan sesi cloud terlebih dahulu untuk memuat daftar akun pelajar dan mereset kata sandi.</p>`
+                : `
+              <input
+                data-search-id="adminUserSearch"
+                type="text"
+                value="${escapeHtml(state.adminUserSearch)}"
+                oninput="setAdminUserSearch(this.value)"
+                placeholder="Cari nama, username, atau halaqah..."
+                class="w-full px-3 py-2 rounded-xl bg-ivory border border-hairline text-xs text-ink outline-none focus:border-emeraldDeep"
+              />
+              ${
+                filteredAdminUsers.length === 0
+                  ? `<p class="text-[11px] text-inkMuted">${
+                      state.adminUsersLoading
+                        ? 'Mengambil daftar pelajar dari server...'
+                        : 'Tidak ada akun pelajar yang cocok.'
+                    }</p>`
+                  : `
+                <div class="divide-y divide-hairline max-h-60 overflow-y-auto pr-1">
+                  ${filteredAdminUsers
+                    .map(
+                      (u) => `
+                    <div class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="text-xs font-semibold text-ink truncate">${escapeHtml(u.name)}</p>
+                        <p class="text-[10px] text-inkLight truncate">@${escapeHtml(u.username)} • ${escapeHtml(u.classCode)}</p>
+                      </div>
+                      <button onclick="openResetPasswordModal(${u.id})" class="shrink-0 px-2.5 py-1 rounded-lg bg-goldSoft border border-goldMuted/30 text-[10px] font-semibold text-ink hover:border-goldMuted flex items-center gap-1">
+                        <i data-lucide="key-round" class="w-3 h-3 text-goldMuted"></i>
+                        Reset Sandi
+                      </button>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                </div>
+              `
+              }
+            `
+          }
+        </div>
+      `
+          : ''
+      }
+
       <div class="grid grid-cols-2 gap-2.5">
         <div class="bg-paper border border-hairline rounded-2xl p-3.5">
           <p class="text-[10px] uppercase tracking-wider font-semibold text-inkLight">Total Unit Selesai</p>
@@ -114,15 +220,143 @@ export function renderProgress(): string {
           <p class="text-[11px] text-inkMuted mt-0.5">${readPct}% selesai</p>
         </div>
         <div class="bg-paper border border-hairline rounded-2xl p-3.5">
-          <p class="text-[10px] uppercase tracking-wider font-semibold text-inkLight">Total Latihan Arab</p>
-          <p class="text-xl font-bold text-goldMuted mt-1">${g.correct}<span class="text-xs font-normal text-inkLight"> / ${g.totalEx}</span></p>
-          <p class="text-[11px] text-inkMuted mt-0.5">Akurasi ${acc}%</p>
+          <p class="text-[10px] uppercase tracking-wider font-semibold text-inkLight">Nilai Latihan Arab</p>
+          <p class="text-xl font-bold text-goldMuted mt-1">Nilai ${myScore.score}<span class="text-xs font-normal text-inkLight"> / 100</span></p>
+          <p class="text-[11px] text-inkMuted mt-0.5">${g.correct}/${g.answered || g.totalEx} benar • Akurasi ${acc}%</p>
         </div>
       </div>
 
       <div class="bg-paper border border-hairline rounded-2xl p-4">
         <h3 class="text-xs font-bold uppercase tracking-wider text-inkLight mb-3">Progres Per Kitab</h3>
         <div class="divide-y divide-hairline">${bookRows}</div>
+      </div>
+
+      <div class="bg-paper border border-hairline rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-inkLight flex items-center gap-1.5">
+            <i data-lucide="trophy" class="w-3.5 h-3.5 text-goldMuted"></i>
+            Papan Nilai Peserta
+          </h3>
+          <button onclick="refreshLeaderboard()" ${state.leaderboardLoading ? 'disabled' : ''} class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink hover:border-emeraldDeep">
+            ${state.leaderboardLoading ? 'Memuat...' : 'Segarkan'}
+          </button>
+        </div>
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button onclick="setLeaderboardFilter('all')" class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${
+            lbFilter === 'all'
+              ? 'bg-emeraldDeep text-white border-emeraldDeep'
+              : 'bg-ivory text-inkMuted border-hairline'
+          }">Semua Kitab</button>
+          ${(catalog?.books || [])
+            .map(
+              (b) => `
+            <button onclick="setLeaderboardFilter('${b.book_id}')" class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${
+              lbFilter === b.book_id
+                ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                : 'bg-ivory text-inkMuted border-hairline'
+            }">${escapeHtml(b.title_id)}</button>
+          `
+            )
+            .join('')}
+        </div>
+        ${
+          state.leaderboardError
+            ? `<p class="text-xs text-inkMuted">${escapeHtml(state.leaderboardError)}</p>`
+            : lbRows.length === 0
+              ? `<p class="text-xs text-inkMuted">${
+                  state.leaderboardLoading
+                    ? 'Memuat papan nilai peserta...'
+                    : 'Belum ada nilai latihan yang tersinkron untuk pilihan ini.'
+                }</p>`
+              : `
+            <div class="divide-y divide-hairline">
+              ${lbRows
+                .map(({ entry, correct, answered, score, completedUnits }, idx) => {
+                  const isMe = entry.username === state.currentUser?.username;
+                  const isExpanded = state.expandedLeaderboardUser === entry.username;
+                  const rank = idx + 1;
+                  const rankBadgeCls =
+                    rank === 1
+                      ? 'bg-goldSoft text-goldMuted border-goldMuted/40'
+                      : rank === 2
+                        ? 'bg-ivory text-ink border-hairline'
+                        : rank === 3
+                          ? 'bg-ivory text-inkMuted border-hairline'
+                          : 'bg-ivory text-inkLight border-hairline';
+                  const detailBooks = Object.entries(entry.books || {}).filter(
+                    ([bId, bs]) =>
+                      (lbFilter === 'all' || bId === lbFilter) && (bs.answered > 0 || bs.completedUnits > 0)
+                  );
+                  return `
+                    <div class="py-2.5 first:pt-0 last:pb-0">
+                      <button onclick="toggleLeaderboardExpand('${escapeHtml(entry.username)}')" class="w-full text-left flex items-center justify-between gap-2.5">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <span class="w-7 h-7 rounded-full border flex items-center justify-center text-[11px] font-bold shrink-0 ${rankBadgeCls}">#${rank}</span>
+                          <div class="min-w-0">
+                            <p class="text-xs font-semibold text-ink truncate">
+                              ${escapeHtml(entry.name)}
+                              ${
+                                isMe
+                                  ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-emeraldSoft text-emeraldDeep text-[9px] font-bold">Anda</span>'
+                                  : ''
+                              }
+                            </p>
+                            <p class="text-[10px] text-inkLight truncate">${escapeHtml(entry.classCode)} • ${correct}/${answered} benar • ${completedUnits} unit</p>
+                          </div>
+                        </div>
+                        <div class="text-right shrink-0">
+                          <p class="text-xs font-bold text-goldMuted">Nilai ${score}</p>
+                          <p class="text-[9px] text-inkLight">${isExpanded ? 'Tutup ▲' : 'Rincian ▼'}</p>
+                        </div>
+                      </button>
+                      ${
+                        isExpanded
+                          ? `
+                        <div class="mt-2 ml-9 rounded-xl bg-ivory border border-hairline p-2.5 space-y-2">
+                          ${
+                            detailBooks.length === 0
+                              ? `<p class="text-[11px] text-inkMuted">Belum ada rincian per kitab untuk peserta ini.</p>`
+                              : detailBooks
+                                  .map(([, bs]) => {
+                                    const unitList = Object.values(bs.units || {}).sort(
+                                      (a, b) => a.unitNumber - b.unitNumber
+                                    );
+                                    return `
+                                      <div class="space-y-1">
+                                        <div class="flex items-center justify-between text-[11px]">
+                                          <span class="font-semibold text-ink truncate pr-2">${escapeHtml(bs.bookTitle)}</span>
+                                          <span class="font-bold text-emeraldDeep shrink-0">Nilai ${bs.score} (${bs.correct}/${bs.answered})</span>
+                                        </div>
+                                        ${
+                                          unitList.length > 0
+                                            ? `
+                                          <div class="flex flex-wrap gap-1">
+                                            ${unitList
+                                              .map(
+                                                (u) =>
+                                                  `<span class="px-1.5 py-0.5 rounded bg-paper border border-hairline text-[10px] text-inkMuted">Unit ${u.unitNumber}: <strong>${u.score}</strong> (${u.correct}/${u.answered})</span>`
+                                              )
+                                              .join('')}
+                                          </div>
+                                        `
+                                            : `<p class="text-[10px] text-inkLight">${bs.completedUnits} unit selesai</p>`
+                                        }
+                                      </div>
+                                    `;
+                                  })
+                                  .join('')
+                          }
+                        </div>
+                      `
+                          : ''
+                      }
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          `
+        }
       </div>
 
       <div class="bg-paper border border-hairline rounded-2xl p-4 space-y-3">

@@ -164,6 +164,40 @@ class SyncRepository {
                 })
             }
             put("flaggedQuestions", flagObj)
+            progress.scoreSummary?.let { ss ->
+                put("scoreSummary", JSONObject().apply {
+                    put("totalCorrect", ss.totalCorrect)
+                    put("totalAnswered", ss.totalAnswered)
+                    put("totalQuestions", ss.totalQuestions)
+                    put("score", ss.score)
+                    put("completedUnits", ss.completedUnits)
+                    val booksObj = JSONObject()
+                    for ((bookId, bs) in ss.books) {
+                        val unitsObj = JSONObject()
+                        for ((uId, us) in bs.units) {
+                            unitsObj.put(uId, JSONObject().apply {
+                                put("unitNumber", us.unitNumber)
+                                put("unitTitle", us.unitTitle)
+                                put("correct", us.correct)
+                                put("answered", us.answered)
+                                put("total", us.total)
+                                put("score", us.score)
+                            })
+                        }
+                        booksObj.put(bookId, JSONObject().apply {
+                            put("bookTitle", bs.bookTitle)
+                            put("category", bs.category)
+                            put("correct", bs.correct)
+                            put("answered", bs.answered)
+                            put("totalQuestions", bs.totalQuestions)
+                            put("score", bs.score)
+                            put("completedUnits", bs.completedUnits)
+                            put("units", unitsObj)
+                        })
+                    }
+                    put("books", booksObj)
+                })
+            }
             put("preferences", JSONObject())
             put("clientUpdatedAt", System.currentTimeMillis())
         }
@@ -195,6 +229,57 @@ class SyncRepository {
         }
         val res = callJson("change_admin_pin", method = "POST", token = token, body = body)
         res.optString("message", "PIN / kata sandi Super Admin berhasil diperbarui.")
+    }
+
+    suspend fun getLeaderboard(token: String): List<LeaderboardEntry> = withContext(Dispatchers.IO) {
+        val res = callJson("get_leaderboard", method = "GET", token = token)
+        val arr = res.optJSONArray("leaderboard") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+            LeaderboardEntry(
+                username = obj.optString("username", ""),
+                name = obj.optString("name", "Peserta"),
+                classCode = obj.optString("classCode", "Pelajar"),
+                totalCorrect = obj.optInt("totalCorrect", 0),
+                totalAnswered = obj.optInt("totalAnswered", 0),
+                totalQuestions = obj.optInt("totalQuestions", 0),
+                score = obj.optInt("score", 0),
+                completedUnits = obj.optInt("completedUnits", 0),
+                books = parseScoreBooks(obj.optJSONObject("books")),
+                updatedAt = obj.optString("updatedAt", "")
+            )
+        }
+    }
+
+    suspend fun adminListUsers(token: String): List<AdminManagedUser> = withContext(Dispatchers.IO) {
+        val res = callJson("admin_list_users", method = "GET", token = token)
+        val arr = res.optJSONArray("users") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+            AdminManagedUser(
+                id = obj.optInt("id", 0),
+                username = obj.optString("username", ""),
+                name = obj.optString("name", "Pelajar"),
+                classCode = obj.optString("classCode", "Pelajar"),
+                isAdmin = obj.optBoolean("isAdmin", false),
+                createdAt = obj.optString("createdAt", "")
+            )
+        }
+    }
+
+    suspend fun adminResetUserPassword(
+        token: String,
+        userId: Int,
+        username: String,
+        newPassword: String
+    ): String = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("userId", userId)
+            put("username", username)
+            put("newPassword", newPassword)
+        }
+        val res = callJson("admin_reset_user_password", method = "POST", token = token, body = body)
+        res.optString("message", "Kata sandi pelajar berhasil diperbarui.")
     }
 
     suspend fun fetchRemoteVersion(): VersionManifest? = withContext(Dispatchers.IO) {
@@ -330,6 +415,38 @@ class SyncRepository {
             bookmarks = bmMap,
             flaggedQuestions = flagMap
         )
+    }
+
+    private fun parseScoreBooks(obj: JSONObject?): Map<String, ScoreBookSummary> {
+        if (obj == null) return emptyMap()
+        val out = mutableMapOf<String, ScoreBookSummary>()
+        for (bookId in obj.keys()) {
+            val bObj = obj.optJSONObject(bookId) ?: continue
+            val uObj = bObj.optJSONObject("units") ?: JSONObject()
+            val uMap = mutableMapOf<String, ScoreUnitSummary>()
+            for (uId in uObj.keys()) {
+                val u = uObj.optJSONObject(uId) ?: continue
+                uMap[uId] = ScoreUnitSummary(
+                    unitNumber = u.optInt("unitNumber", 0),
+                    unitTitle = u.optString("unitTitle", ""),
+                    correct = u.optInt("correct", 0),
+                    answered = u.optInt("answered", 0),
+                    total = u.optInt("total", 0),
+                    score = u.optInt("score", 0)
+                )
+            }
+            out[bookId] = ScoreBookSummary(
+                bookTitle = bObj.optString("bookTitle", bookId),
+                category = bObj.optString("category", ""),
+                correct = bObj.optInt("correct", 0),
+                answered = bObj.optInt("answered", 0),
+                totalQuestions = bObj.optInt("totalQuestions", 0),
+                score = bObj.optInt("score", 0),
+                completedUnits = bObj.optInt("completedUnits", 0),
+                units = uMap
+            )
+        }
+        return out
     }
 
     private fun parseAccessConfig(obj: JSONObject?): AccessConfig {

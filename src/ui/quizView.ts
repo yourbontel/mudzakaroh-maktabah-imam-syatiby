@@ -206,9 +206,10 @@ export function renderQuiz(): string {
       ${
         stats.answered === stats.total && stats.total > 0
           ? `
-        <div class="bg-paper border border-emeraldDeep/30 rounded-2xl p-4 text-center space-y-3">
+        <div class="bg-paper border border-emeraldDeep/30 rounded-2xl p-4 text-center space-y-2.5">
           <p class="text-xs font-semibold uppercase tracking-wider text-goldMuted">Evaluasi Unit ${u.unit_number}</p>
-          <p class="text-2xl font-bold text-emeraldDeep">${stats.correct} / ${stats.total} Benar (${Math.round((stats.correct / stats.total) * 100)}%)</p>
+          <p class="text-3xl font-bold text-emeraldDeep">Nilai ${Math.round((stats.correct / stats.total) * 100)}</p>
+          <p class="text-xs font-medium text-inkMuted">${stats.correct} / ${stats.total} Jawaban Benar</p>
           <div class="flex gap-2 pt-1">
             <button onclick="resetUnitQuiz('${u.unit_id}')" class="flex-1 py-2 px-3 rounded-xl border border-hairline bg-ivory text-xs font-semibold text-ink">Ulangi Latihan</button>
             ${

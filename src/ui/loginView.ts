@@ -53,23 +53,20 @@ export function renderLoginScreen(): string {
             <div class="space-y-3">
               <div>
                 <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Username / Email</label>
-                <input type="text" value="${escapeHtml(state.loginUsername)}" oninput="updateAuthField('loginUsername', this.value)" onkeydown="if(event.key==='Enter')submitStudentLogin(false)" placeholder="Contoh: ahmad" class="w-full px-3 py-2.5 rounded-xl border border-hairline text-xs focus:outline-none" />
+                <input type="text" value="${escapeHtml(state.loginUsername)}" oninput="updateAuthField('loginUsername', this.value)" onkeydown="if(event.key==='Enter')submitStudentLogin()" placeholder="Masukkan username atau email..." class="w-full px-3 py-2.5 rounded-xl border border-hairline text-xs focus:outline-none" />
               </div>
               <div>
                 <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Kata Sandi</label>
-                <input type="password" value="${escapeHtml(state.loginPassword)}" oninput="updateAuthField('loginPassword', this.value)" onkeydown="if(event.key==='Enter')submitStudentLogin(false)" placeholder="Masukkan kata sandi..." class="w-full px-3 py-2.5 rounded-xl border border-hairline text-xs focus:outline-none" />
+                <input type="password" value="${escapeHtml(state.loginPassword)}" oninput="updateAuthField('loginPassword', this.value)" onkeydown="if(event.key==='Enter')submitStudentLogin()" placeholder="Masukkan kata sandi..." class="w-full px-3 py-2.5 rounded-xl border border-hairline text-xs focus:outline-none" />
               </div>
               ${state.loginError ? `<p class="text-[11px] text-[#B91C1C] font-medium leading-snug">${escapeHtml(state.loginError)}</p>` : ''}
-              <button onclick="submitStudentLogin(false)" ${state.authLoading ? 'disabled' : ''} class="w-full py-2.5 px-4 rounded-xl bg-emeraldDeep text-white text-xs font-semibold hover:bg-emeraldHover flex items-center justify-center gap-1.5 ${state.authLoading ? 'opacity-70' : ''}">
+              <button onclick="submitStudentLogin()" ${state.authLoading ? 'disabled' : ''} class="w-full py-2.5 px-4 rounded-xl bg-emeraldDeep text-white text-xs font-semibold hover:bg-emeraldHover flex items-center justify-center gap-1.5 ${state.authLoading ? 'opacity-70' : ''}">
                 <i data-lucide="log-in" class="w-4 h-4"></i>
                 <span>${state.authLoading ? 'Menghubungkan...' : 'Masuk sebagai Pelajar'}</span>
               </button>
               <button onclick="setStudentAuthMode('register')" class="w-full py-2.5 px-4 rounded-xl bg-goldSoft border border-goldMuted/40 text-ink text-xs font-semibold flex items-center justify-center gap-1.5">
                 <i data-lucide="user-plus" class="w-4 h-4 text-goldMuted"></i>
                 <span>Daftar Akun Pelajar Baru</span>
-              </button>
-              <button onclick="submitStudentLogin(true)" class="w-full py-1.5 px-3 rounded-xl text-[11px] font-medium text-inkMuted hover:text-ink underline">
-                Coba Cepat dengan Akun Demo (ahmad / 1234)
               </button>
             </div>
           `
@@ -104,8 +101,8 @@ export function renderLoginScreen(): string {
               : `
             <div class="space-y-3">
               <div>
-                <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">PIN Super Admin (Demo: 1443)</label>
-                <input type="password" inputmode="numeric" value="${escapeHtml(state.adminPinInput)}" oninput="updateAuthField('adminPinInput', this.value)" onkeydown="if(event.key==='Enter')submitAdminPanelLogin()" placeholder="Masukkan PIN 1443..." class="w-full px-3 py-2.5 rounded-xl border border-hairline text-sm tracking-widest focus:outline-none" />
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">PIN / Kata Sandi Super Admin</label>
+                <input type="password" inputmode="numeric" value="${escapeHtml(state.adminPinInput)}" oninput="updateAuthField('adminPinInput', this.value)" onkeydown="if(event.key==='Enter')submitAdminPanelLogin()" placeholder="Masukkan PIN Super Admin..." class="w-full px-3 py-2.5 rounded-xl border border-hairline text-sm tracking-widest focus:outline-none" />
               </div>
               ${state.loginError ? `<p class="text-[11px] text-[#B91C1C] font-medium">${escapeHtml(state.loginError)}</p>` : ''}
               <button onclick="submitAdminPanelLogin()" class="w-full py-2.5 px-4 rounded-xl bg-emeraldDeep text-white text-xs font-semibold hover:bg-emeraldHover flex items-center justify-center gap-1.5">

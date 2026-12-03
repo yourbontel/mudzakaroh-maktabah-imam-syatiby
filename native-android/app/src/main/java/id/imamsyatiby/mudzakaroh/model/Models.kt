@@ -232,9 +232,61 @@ data class VersionManifest(
     val notes: String = ""
 )
 
+data class ScoreUnitSummary(
+    val unitNumber: Int,
+    val unitTitle: String,
+    val correct: Int,
+    val answered: Int,
+    val total: Int,
+    val score: Int
+)
+
+data class ScoreBookSummary(
+    val bookTitle: String,
+    val category: String,
+    val correct: Int,
+    val answered: Int,
+    val totalQuestions: Int,
+    val score: Int,
+    val completedUnits: Int,
+    val units: Map<String, ScoreUnitSummary> = emptyMap()
+)
+
+data class ScoreSummaryPayload(
+    val totalCorrect: Int = 0,
+    val totalAnswered: Int = 0,
+    val totalQuestions: Int = 0,
+    val score: Int = 0,
+    val completedUnits: Int = 0,
+    val books: Map<String, ScoreBookSummary> = emptyMap()
+)
+
+data class LeaderboardEntry(
+    val username: String,
+    val name: String,
+    val classCode: String,
+    val totalCorrect: Int,
+    val totalAnswered: Int,
+    val totalQuestions: Int,
+    val score: Int,
+    val completedUnits: Int,
+    val books: Map<String, ScoreBookSummary> = emptyMap(),
+    val updatedAt: String = ""
+)
+
+data class AdminManagedUser(
+    val id: Int,
+    val username: String,
+    val name: String,
+    val classCode: String,
+    val isAdmin: Boolean = false,
+    val createdAt: String = ""
+)
+
 data class CloudProgress(
     val completedUnits: Set<String> = emptySet(),
     val quizAnswers: Map<String, Map<Int, Int>> = emptyMap(),
     val bookmarks: Map<String, BookmarkItem> = emptyMap(),
-    val flaggedQuestions: Map<String, FlaggedQuestionItem> = emptyMap()
+    val flaggedQuestions: Map<String, FlaggedQuestionItem> = emptyMap(),
+    val scoreSummary: ScoreSummaryPayload? = null
 )

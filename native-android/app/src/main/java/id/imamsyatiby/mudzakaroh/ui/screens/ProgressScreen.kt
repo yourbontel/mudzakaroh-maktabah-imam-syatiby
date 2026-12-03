@@ -8,8 +8,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -25,6 +27,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.imamsyatiby.mudzakaroh.model.AdminManagedUser
 import id.imamsyatiby.mudzakaroh.model.SyncStatus
 import id.imamsyatiby.mudzakaroh.model.UpdateStatus
 import id.imamsyatiby.mudzakaroh.ui.components.EditorialCard
@@ -40,9 +43,15 @@ fun ProgressScreen(
     val p = LocalEditorialPalette.current
     val context = LocalContext.current
     val g = vm.getAllBooksStats()
+    val myScore = vm.buildScoreSummary()
     val readPct = ((g.completed * 100f) / g.totalUnits.coerceAtLeast(1)).toInt()
     val accPct = if (g.answered > 0) (g.correct * 100) / g.answered else 0
     var confirmReset by remember { mutableStateOf(false) }
+    var expandedLbUser by remember { mutableStateOf<String?>(null) }
+    var adminUserSearch by remember { mutableStateOf("") }
+    var resetTargetUser by remember { mutableStateOf<AdminManagedUser?>(null) }
+    var resetPassInput by remember { mutableStateOf("") }
+    var resetPassError by remember { mutableStateOf("") }
 
     fun copyToClipboard(label: String, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -195,6 +204,118 @@ fun ProgressScreen(
             }
         }
 
+        if (state.currentUser?.isAdmin == true) {
+            item {
+                val query = adminUserSearch.trim().lowercase()
+                val filteredUsers = state.adminUsers.filter { u ->
+                    !u.isAdmin && (query.isBlank() ||
+                        u.name.contains(query, ignoreCase = true) ||
+                        u.username.contains(query, ignoreCase = true) ||
+                        u.classCode.contains(query, ignoreCase = true))
+                }
+                EditorialCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Group, contentDescription = null, tint = p.gold, modifier = Modifier.size(16.dp))
+                            Text("KELOLA & RESET SANDI PELAJAR", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textLight)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = p.bgApp,
+                            border = BorderStroke(1.dp, p.border),
+                            modifier = Modifier.clickable(enabled = !state.adminUsersLoading) { vm.loadAdminUsers() }
+                        ) {
+                            Text(
+                                if (state.adminUsersLoading) "Memuat..." else "Muat Ulang",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.textMain,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    if (state.resetPasswordMessage.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.accentSoft)
+                                .border(1.dp, p.accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text(state.resetPasswordMessage, fontSize = 11.sp, color = p.accentText, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    when {
+                        state.adminUsersError.isNotBlank() -> {
+                            Text(state.adminUsersError, fontSize = 11.sp, color = p.errorText)
+                        }
+                        state.authToken.isBlank() -> {
+                            Text(
+                                "Hubungkan sesi cloud terlebih dahulu untuk memuat daftar akun pelajar dan mereset kata sandi.",
+                                fontSize = 11.sp,
+                                color = p.textMuted
+                            )
+                        }
+                        else -> {
+                            OutlinedTextField(
+                                value = adminUserSearch,
+                                onValueChange = { adminUserSearch = it },
+                                placeholder = { Text("Cari nama, username, atau halaqah...", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            if (filteredUsers.isEmpty()) {
+                                Text(
+                                    if (state.adminUsersLoading) "Mengambil daftar pelajar dari server..." else "Tidak ada akun pelajar yang cocok.",
+                                    fontSize = 11.sp,
+                                    color = p.textMuted
+                                )
+                            } else {
+                                filteredUsers.forEachIndexed { idx, u ->
+                                    if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = p.border)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(u.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("@${u.username} • ${u.classCode}", fontSize = 10.sp, color = p.textLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        OutlinedButton(
+                                            onClick = {
+                                                resetTargetUser = u
+                                                resetPassInput = ""
+                                                resetPassError = ""
+                                                vm.clearResetPasswordMessage()
+                                            },
+                                            colors = ButtonDefaults.outlinedButtonColors(containerColor = p.goldSoft),
+                                            border = BorderStroke(1.dp, p.gold.copy(alpha = 0.35f)),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(30.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Key, contentDescription = null, tint = p.gold, modifier = Modifier.size(13.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Reset Sandi", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 EditorialCard(modifier = Modifier.weight(1f)) {
@@ -204,10 +325,13 @@ fun ProgressScreen(
                     Text("$readPct% selesai", fontSize = 11.sp, color = p.textMuted)
                 }
                 EditorialCard(modifier = Modifier.weight(1f)) {
-                    Text("TOTAL LATIHAN ARAB", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.textLight)
+                    Text("NILAI LATIHAN ARAB", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.textLight)
                     Spacer(Modifier.height(4.dp))
-                    Text("${g.correct} / ${g.totalEx}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.gold)
-                    Text("Akurasi $accPct%", fontSize = 11.sp, color = p.textMuted)
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Nilai ${myScore.score}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                        Text("/ 100", fontSize = 11.sp, color = p.textLight, modifier = Modifier.padding(bottom = 2.dp))
+                    }
+                    Text("${g.correct}/${if (g.answered > 0) g.answered else g.totalEx} benar • Akurasi $accPct%", fontSize = 11.sp, color = p.textMuted)
                 }
             }
         }
@@ -219,6 +343,7 @@ fun ProgressScreen(
                 val books = state.catalog?.books.orEmpty()
                 books.forEachIndexed { idx, b ->
                     val s = vm.getBookStats(b.bookId)
+                    val bookScore = if (s.answered > 0) Math.round((s.correct * 100.0) / s.answered).toInt() else 0
                     val isDl = state.downloadedBooks.contains(b.bookId)
                     if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = p.border)
                     Column {
@@ -236,7 +361,11 @@ fun ProgressScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${b.category} • Latihan: ${s.correct}/${s.totalEx} benar", fontSize = 11.sp, color = p.textLight)
+                            Text(
+                                "${b.category} • ${if (s.answered > 0) "Nilai $bookScore • " else ""}Latihan: ${s.correct}/${s.totalEx} benar",
+                                fontSize = 11.sp,
+                                color = p.textLight
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (isDl) {
                                     Text("Hapus Cache", fontSize = 11.sp, color = p.textLight, modifier = Modifier.clickable { vm.removeOfflineBook(b.bookId) })
@@ -248,6 +377,221 @@ fun ProgressScreen(
                                     color = p.accentText,
                                     modifier = Modifier.clickable { vm.openBook(b.bookId) }
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            val lbFilter = state.leaderboardBookFilter.ifBlank { "all" }
+            data class LbRow(
+                val entry: id.imamsyatiby.mudzakaroh.model.LeaderboardEntry,
+                val correct: Int,
+                val answered: Int,
+                val score: Int,
+                val completedUnits: Int
+            )
+            val lbRows = state.leaderboard.map { entry ->
+                val bs = if (lbFilter != "all") entry.books[lbFilter] else null
+                LbRow(
+                    entry = entry,
+                    correct = if (lbFilter == "all") entry.totalCorrect else bs?.correct ?: 0,
+                    answered = if (lbFilter == "all") entry.totalAnswered else bs?.answered ?: 0,
+                    score = if (lbFilter == "all") entry.score else bs?.score ?: 0,
+                    completedUnits = if (lbFilter == "all") entry.completedUnits else bs?.completedUnits ?: 0
+                )
+            }.filter { lbFilter == "all" || it.answered > 0 || it.completedUnits > 0 }
+                .sortedWith(
+                    compareByDescending<LbRow> { it.correct }
+                        .thenByDescending { it.score }
+                        .thenByDescending { it.completedUnits }
+                        .thenBy { it.entry.name }
+                )
+
+            EditorialCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = p.gold, modifier = Modifier.size(16.dp))
+                        Text("PAPAN NILAI PESERTA", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textLight)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = p.bgApp,
+                        border = BorderStroke(1.dp, p.border),
+                        modifier = Modifier.clickable(enabled = !state.leaderboardLoading) { vm.loadLeaderboard() }
+                    ) {
+                        Text(
+                            if (state.leaderboardLoading) "Memuat..." else "Segarkan",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.textMain,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val allActive = lbFilter == "all"
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (allActive) p.accent else p.bgApp,
+                        border = BorderStroke(1.dp, if (allActive) p.accent else p.border),
+                        modifier = Modifier.clickable { vm.setLeaderboardBookFilter("all") }
+                    ) {
+                        Text(
+                            "Semua Kitab",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (allActive) Color.White else p.textMuted,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    state.catalog?.books.orEmpty().forEach { b ->
+                        val active = lbFilter == b.bookId
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) p.accent else p.bgApp,
+                            border = BorderStroke(1.dp, if (active) p.accent else p.border),
+                            modifier = Modifier.clickable { vm.setLeaderboardBookFilter(b.bookId) }
+                        ) {
+                            Text(
+                                b.titleId,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) Color.White else p.textMuted,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                when {
+                    state.leaderboardError.isNotBlank() -> {
+                        Text(state.leaderboardError, fontSize = 12.sp, color = p.textMuted)
+                    }
+                    lbRows.isEmpty() -> {
+                        Text(
+                            if (state.leaderboardLoading) "Memuat papan nilai peserta..." else "Belum ada nilai latihan yang tersinkron untuk pilihan ini.",
+                            fontSize = 12.sp,
+                            color = p.textMuted
+                        )
+                    }
+                    else -> {
+                        lbRows.forEachIndexed { idx, row ->
+                            if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = p.border)
+                            val rank = idx + 1
+                            val isMe = row.entry.username == state.currentUser?.username
+                            val isExpanded = expandedLbUser == row.entry.username
+                            Column {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            expandedLbUser = if (isExpanded) null else row.entry.username
+                                        },
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(if (rank == 1) p.goldSoft else p.bgApp)
+                                                .border(1.dp, if (rank == 1) p.gold.copy(alpha = 0.45f) else p.border, RoundedCornerShape(999.dp))
+                                        ) {
+                                            Text(
+                                                "#$rank",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (rank == 1) p.gold else p.textMain
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Text(
+                                                    row.entry.name,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = p.textMain,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (isMe) {
+                                                    Surface(shape = RoundedCornerShape(4.dp), color = p.accentSoft) {
+                                                        Text(
+                                                            "Anda",
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = p.accentText,
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                "${row.entry.classCode} • ${row.correct}/${row.answered} benar • ${row.completedUnits} unit",
+                                                fontSize = 10.sp,
+                                                color = p.textLight,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Nilai ${row.score}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                                        Text(if (isExpanded) "Tutup ▲" else "Rincian ▼", fontSize = 9.sp, color = p.textLight)
+                                    }
+                                }
+                                if (isExpanded) {
+                                    val detailBooks = row.entry.books.entries.filter { (bId, bs) ->
+                                        (lbFilter == "all" || bId == lbFilter) && (bs.answered > 0 || bs.completedUnits > 0)
+                                    }
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 36.dp, top = 8.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(p.bgApp)
+                                            .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                                            .padding(10.dp)
+                                    ) {
+                                        if (detailBooks.isEmpty()) {
+                                            Text("Belum ada rincian per kitab untuk peserta ini.", fontSize = 11.sp, color = p.textMuted)
+                                        } else {
+                                            detailBooks.forEach { (_, bs) ->
+                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(bs.bookTitle, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.textMain, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text("Nilai ${bs.score} (${bs.correct}/${bs.answered})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                                                }
+                                                val unitList = bs.units.values.sortedBy { it.unitNumber }
+                                                if (unitList.isNotEmpty()) {
+                                                    Text(
+                                                        unitList.joinToString(" • ") { "Unit ${it.unitNumber}: Nilai ${it.score} (${it.correct}/${it.answered})" },
+                                                        fontSize = 10.sp,
+                                                        color = p.textMuted
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -542,6 +886,66 @@ fun ProgressScreen(
                 TextButton(
                     onClick = { vm.closeChangeAdminPinDialog() },
                     enabled = !state.changePinLoading
+                ) {
+                    Text("Batal", color = p.textMuted)
+                }
+            }
+        )
+    }
+
+    resetTargetUser?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!state.resetPasswordLoading) resetTargetUser = null },
+            containerColor = p.bgCard,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Key, contentDescription = null, tint = p.gold)
+                    Text("Reset Sandi Pelajar", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Masukkan kata sandi baru untuk ${target.name} (@${target.username}).",
+                        fontSize = 12.sp,
+                        color = p.textMuted
+                    )
+                    OutlinedTextField(
+                        value = resetPassInput,
+                        onValueChange = { resetPassInput = it },
+                        label = { Text("Kata Sandi Baru (min. 4 karakter)", fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (resetPassError.isNotBlank()) {
+                        Text(resetPassError, fontSize = 12.sp, color = p.errorText, fontWeight = FontWeight.Medium)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.resetStudentPassword(target, resetPassInput) { ok, msg ->
+                            if (ok) {
+                                resetTargetUser = null
+                                resetPassInput = ""
+                                resetPassError = ""
+                            } else {
+                                resetPassError = msg
+                            }
+                        }
+                    },
+                    enabled = !state.resetPasswordLoading,
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent)
+                ) {
+                    Text(if (state.resetPasswordLoading) "Menyimpan..." else "Simpan Sandi", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { resetTargetUser = null },
+                    enabled = !state.resetPasswordLoading
                 ) {
                     Text("Batal", color = p.textMuted)
                 }

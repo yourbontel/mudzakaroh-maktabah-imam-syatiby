@@ -183,3 +183,54 @@ export interface VersionManifest {
   catalog_url?: string;
   notes?: string;
 }
+
+export interface ScoreUnitSummary {
+  unitNumber: number;
+  unitTitle: string;
+  correct: number;
+  answered: number;
+  total: number;
+  score: number;
+}
+
+export interface ScoreBookSummary {
+  bookTitle: string;
+  category: string;
+  correct: number;
+  answered: number;
+  totalQuestions: number;
+  score: number;
+  completedUnits: number;
+  units: Record<string, ScoreUnitSummary>;
+}
+
+export interface ScoreSummaryPayload {
+  totalCorrect: number;
+  totalAnswered: number;
+  totalQuestions: number;
+  score: number;
+  completedUnits: number;
+  books: Record<string, ScoreBookSummary>;
+}
+
+export interface LeaderboardEntry {
+  username: string;
+  name: string;
+  classCode: string;
+  totalCorrect: number;
+  totalAnswered: number;
+  totalQuestions: number;
+  score: number;
+  completedUnits: number;
+  books: Record<string, ScoreBookSummary>;
+  updatedAt: string;
+}
+
+export interface AdminManagedUser {
+  id: number;
+  username: string;
+  name: string;
+  classCode: string;
+  isAdmin: boolean;
+  createdAt: string;
+}

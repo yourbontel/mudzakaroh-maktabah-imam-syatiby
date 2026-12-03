@@ -14,6 +14,7 @@ import {
 } from '../services/updaterService';
 import { toArabicDigits } from '../utils/formatters';
 import type {
+  AdminManagedUser,
   BookData,
   BookKajianMarkers,
   BookMeta,
@@ -21,10 +22,14 @@ import type {
   CurrentUser,
   FlaggedQuestionItem,
   KajianMarkerKind,
+  LeaderboardEntry,
   LibraryCatalog,
   ReaderFont,
   ReaderMode,
   ReaderTheme,
+  ScoreBookSummary,
+  ScoreSummaryPayload,
+  ScoreUnitSummary,
   ScreenName,
   StudentAccount,
   UnitData,
@@ -32,7 +37,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.6';
+export const APP_VERSION = '2.1.7';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 export const SUPER_ADMIN_PIN = '1443';
 
@@ -155,6 +160,19 @@ export interface AppState {
   lastSyncAt: string;
   syncMessage: string;
   authLoading: boolean;
+  leaderboard: LeaderboardEntry[];
+  leaderboardLoading: boolean;
+  leaderboardError: string;
+  leaderboardBookFilter: string;
+  expandedLeaderboardUser: string | null;
+  adminUsers: AdminManagedUser[];
+  adminUsersLoading: boolean;
+  adminUsersError: string;
+  adminUserSearch: string;
+  resetTargetUser: AdminManagedUser | null;
+  resetNewPassword: string;
+  resetPasswordLoading: boolean;
+  resetPasswordMessage: string;
 }
 
 export const state: AppState = {
@@ -212,9 +230,9 @@ export const state: AppState = {
   copiedKajianBookId: null,
   copiedAccessConfig: false,
   currentUser: saved?.currentUser || null,
-  registeredStudents: saved?.registeredStudents || [
-    { username: 'ahmad', password: '1234', name: 'Ahmad Fauzi', classCode: 'Halaqah Ushul-01' }
-  ],
+  registeredStudents: (saved?.registeredStudents || []).filter(
+    (s) => !(s.username === 'ahmad' && s.password === '1234' && s.name === 'Ahmad Fauzi')
+  ),
   loginTab: 'student',
   studentAuthMode: 'login',
   loginUsername: '',
@@ -232,7 +250,20 @@ export const state: AppState = {
   syncPending: Boolean(saved?.syncPending),
   lastSyncAt: saved?.lastSyncAt || '',
   syncMessage: '',
-  authLoading: false
+  authLoading: false,
+  leaderboard: [],
+  leaderboardLoading: false,
+  leaderboardError: '',
+  leaderboardBookFilter: 'all',
+  expandedLeaderboardUser: null,
+  adminUsers: [],
+  adminUsersLoading: false,
+  adminUsersError: '',
+  adminUserSearch: '',
+  resetTargetUser: null,
+  resetNewPassword: '',
+  resetPasswordLoading: false,
+  resetPasswordMessage: ''
 };
 
 type Listener = () => void;
@@ -294,12 +325,85 @@ function nowTimeStr(): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+export function buildScoreSummary(): ScoreSummaryPayload {
+  const books: Record<string, ScoreBookSummary> = {};
+  let totalCorrect = 0;
+  let totalAnswered = 0;
+  let totalQuestions = 0;
+  let completedUnits = 0;
+
+  const catalogBooks = state.catalog?.books || [];
+  catalogBooks.forEach((meta) => {
+    const bd = state.booksData[meta.book_id];
+    let bCorrect = 0;
+    let bAnswered = 0;
+    let bCompleted = 0;
+    const bTotalQ = bd
+      ? Object.values(bd.units).reduce((acc, u) => acc + u.exercises.length, 0)
+      : meta.stats.total_exercises || 0;
+    const units: Record<string, ScoreUnitSummary> = {};
+
+    if (bd) {
+      Object.values(bd.units).forEach((u) => {
+        if (state.completedUnits.has(uKey(meta.book_id, u.unit_id))) {
+          bCompleted++;
+        }
+        const st = getUnitQuizStats(meta.book_id, u.unit_id);
+        bCorrect += st.correct;
+        bAnswered += st.answered;
+        if (st.answered > 0) {
+          units[u.unit_id] = {
+            unitNumber: u.unit_number,
+            unitTitle: u.title_id,
+            correct: st.correct,
+            answered: st.answered,
+            total: st.total,
+            score: Math.round((st.correct / st.answered) * 100)
+          };
+        }
+      });
+    } else {
+      state.completedUnits.forEach((k) => {
+        if (k.startsWith(`${meta.book_id}::`)) bCompleted++;
+      });
+    }
+
+    totalCorrect += bCorrect;
+    totalAnswered += bAnswered;
+    totalQuestions += bTotalQ;
+    completedUnits += bCompleted;
+
+    if (bAnswered > 0 || bCompleted > 0) {
+      books[meta.book_id] = {
+        bookTitle: meta.title_id,
+        category: meta.category,
+        correct: bCorrect,
+        answered: bAnswered,
+        totalQuestions: bTotalQ,
+        score: bAnswered > 0 ? Math.round((bCorrect / bAnswered) * 100) : 0,
+        completedUnits: bCompleted,
+        units
+      };
+    }
+  });
+
+  return {
+    totalCorrect,
+    totalAnswered,
+    totalQuestions,
+    score: totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : 0,
+    completedUnits,
+    books
+  };
+}
+
 function buildProgressPayload(): CloudProgressPayload {
   return {
     completedUnits: Array.from(state.completedUnits),
     quizAnswers: state.quizAnswers,
     bookmarks: state.bookmarks,
     flaggedQuestions: state.flaggedQuestions,
+    scoreSummary: buildScoreSummary(),
     preferences: {
       readerMode: state.readerMode,
       arabicFontSize: state.arabicFontSize,
@@ -471,10 +575,10 @@ export async function syncAccessConfigToCloud(): Promise<void> {
   notifyRender();
 }
 
-export async function loginStudentWithCloud(useDemo = false): Promise<void> {
+export async function loginStudentWithCloud(): Promise<void> {
   if (state.authLoading) return;
-  const uname = useDemo ? 'ahmad' : (state.loginUsername || '').trim().toLowerCase();
-  const pass = useDemo ? '1234' : (state.loginPassword || '').trim();
+  const uname = (state.loginUsername || '').trim().toLowerCase();
+  const pass = (state.loginPassword || '').trim();
 
   if (!uname || !pass) {
     state.loginError = 'Masukkan username/email dan kata sandi.';
@@ -505,6 +609,7 @@ export async function loginStudentWithCloud(useDemo = false): Promise<void> {
       if (shouldPushLocal) {
         void syncProgressNow();
       }
+      void loadLeaderboard();
       return;
     }
   } catch (err) {
@@ -521,8 +626,7 @@ export async function loginStudentWithCloud(useDemo = false): Promise<void> {
     (s) => s.username.toLowerCase() === uname && s.password === pass
   );
   if (!found) {
-    state.loginError =
-      'Akun belum terdaftar atau kata sandi salah. Silakan daftar akun baru atau coba Akun Demo (ahmad / 1234).';
+    state.loginError = 'Username atau kata sandi salah. Silakan periksa kembali atau daftar akun pelajar baru.';
     state.authLoading = false;
     notifyRender();
     return;
@@ -695,18 +799,13 @@ export async function loginAdminWithCloud(fromModal: boolean): Promise<void> {
       state.currentUser.isAdmin = true;
       state.currentUser.canAdmin = true;
     } else {
-      const stu = state.registeredStudents[0] || {
-        username: 'ahmad',
-        name: 'Ahmad Fauzi',
-        classCode: 'Halaqah Ushul-01'
-      };
       state.currentUser = {
         role: 'student',
         isAdmin: true,
         canAdmin: true,
-        username: stu.username,
-        name: stu.name,
-        classCode: stu.classCode
+        username: 'azhar',
+        name: 'Azhar Hajid',
+        classCode: 'Maktabah Imam Syatiby'
       };
     }
     state.showAdminModal = false;
@@ -716,7 +815,7 @@ export async function loginAdminWithCloud(fromModal: boolean): Promise<void> {
     saveState();
     notifyRender(!fromModal);
   } else {
-    const msg = 'PIN salah. Gunakan PIN demo: 1443';
+    const msg = 'PIN Super Admin salah.';
     if (fromModal) state.adminPinError = msg;
     else state.loginError = msg;
     state.authLoading = false;
@@ -738,6 +837,14 @@ export function logoutWithCloud(): void {
   state.loginPassword = '';
   state.adminPinInput = '';
   state.syncStatus = 'offline';
+  state.leaderboard = [];
+  state.leaderboardError = '';
+  state.expandedLeaderboardUser = null;
+  state.adminUsers = [];
+  state.adminUsersError = '';
+  state.resetTargetUser = null;
+  state.resetNewPassword = '';
+  state.resetPasswordMessage = '';
   saveState();
   notifyRender(true);
 }
@@ -1155,4 +1262,76 @@ export function buildKajianWhatsAppText(bookId: string): string {
   lines.push('_Silakan buka halaman tersebut di aplikasi Mudzakaroh Maktabah Imam Syatiby._');
   return lines.join('\n');
 }
+
+export async function loadLeaderboard(): Promise<void> {
+  if (!state.authToken || !state.currentUser) {
+    state.leaderboardError = 'Masuk akun cloud untuk melihat papan nilai peserta.';
+    notifyRender();
+    return;
+  }
+  if (state.leaderboardLoading) return;
+  state.leaderboardLoading = true;
+  state.leaderboardError = '';
+  notifyRender();
+  try {
+    state.leaderboard = await syncService.getLeaderboard(state.authToken);
+    state.leaderboardError = '';
+  } catch (err) {
+    state.leaderboardError = err instanceof Error ? err.message : 'Gagal memuat papan nilai.';
+  } finally {
+    state.leaderboardLoading = false;
+    notifyRender();
+  }
+}
+
+export async function loadAdminUsers(): Promise<void> {
+  if (!state.isSuperAdmin || !state.authToken) {
+    state.adminUsersError = 'Memerlukan sesi Super Admin terhubung ke server.';
+    notifyRender();
+    return;
+  }
+  if (state.adminUsersLoading) return;
+  state.adminUsersLoading = true;
+  state.adminUsersError = '';
+  notifyRender();
+  try {
+    state.adminUsers = await syncService.adminListUsers(state.authToken);
+    state.adminUsersError = '';
+  } catch (err) {
+    state.adminUsersError = err instanceof Error ? err.message : 'Gagal memuat daftar pelajar.';
+  } finally {
+    state.adminUsersLoading = false;
+    notifyRender();
+  }
+}
+
+export async function submitResetStudentPassword(): Promise<void> {
+  const target = state.resetTargetUser;
+  const newPass = state.resetNewPassword.trim();
+  if (!target || !state.authToken || !state.isSuperAdmin) return;
+  if (newPass.length < 4) {
+    state.resetPasswordMessage = 'Kata sandi baru minimal 4 karakter.';
+    notifyRender();
+    return;
+  }
+  state.resetPasswordLoading = true;
+  state.resetPasswordMessage = '';
+  notifyRender();
+  try {
+    const msg = await syncService.adminResetUserPassword(
+      state.authToken,
+      { userId: target.id, username: target.username },
+      newPass
+    );
+    state.resetPasswordMessage = msg;
+    state.resetTargetUser = null;
+    state.resetNewPassword = '';
+  } catch (err) {
+    state.resetPasswordMessage = err instanceof Error ? err.message : 'Gagal mereset kata sandi.';
+  } finally {
+    state.resetPasswordLoading = false;
+    notifyRender();
+  }
+}
+
 
