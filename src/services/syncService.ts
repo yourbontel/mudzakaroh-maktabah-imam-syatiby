@@ -39,7 +39,18 @@ export interface AuthResponse {
 
 export function getApiBaseUrl(): string {
   const custom = import.meta.env.VITE_API_URL as string | undefined;
-  return custom && custom.trim() ? custom.trim() : DEFAULT_API_BASE_URL;
+  if (custom && custom.trim()) {
+    const trimmed = custom.trim();
+    try {
+      const u = new URL(trimmed, window.location.origin);
+      if (u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+        return trimmed;
+      }
+    } catch {
+      // Fallback to default HTTPS API
+    }
+  }
+  return DEFAULT_API_BASE_URL;
 }
 
 export class ApiHttpError extends Error {
@@ -139,10 +150,18 @@ export const syncService = {
     });
   },
 
+  async adminDemote(token: string): Promise<AuthResponse> {
+    return callApi<AuthResponse>('admin_demote', {
+      method: 'POST',
+      token,
+      body: {}
+    });
+  },
+
   async logout(token: string): Promise<void> {
     if (!token) return;
     try {
-      await callApi('logout', { method: 'POST', token });
+      await callApi('logout', { method: 'POST', token, body: {} });
     } catch {
       // Ignore network failure on logout
     }

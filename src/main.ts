@@ -1,5 +1,4 @@
 import './styles/app.css';
-import { Capacitor } from '@capacitor/core';
 import {
   bmKey,
   buildKajianWhatsAppText,
@@ -7,6 +6,7 @@ import {
   clearKajianMarker,
   curBookMeta,
   curUnit,
+  demoteSuperAdminWithCloud,
   ensureBookReadyAndOpen,
   FLAG_REASONS,
   fKey,
@@ -36,10 +36,6 @@ import {
 } from './state/store';
 import type { KajianMarkerKind, ReaderFont, ReaderMode, ReaderTheme, ScreenName } from './types/library';
 import { renderApp, renderMainAndIcons } from './ui/layout';
-
-if (Capacitor.isNativePlatform()) {
-  document.documentElement.classList.add('is-native-app');
-}
 
 function updateClock(): void {
   const el = document.getElementById('androidClock');
@@ -268,10 +264,6 @@ function setDraftFlagReason(reason: string): void {
   notifyRender();
 }
 
-function setDraftFlagNote(note: string): void {
-  state.draftFlagNote = note;
-}
-
 function closeFlagEditor(): void {
   state.openFlagKey = null;
   notifyRender();
@@ -345,32 +337,6 @@ function closeAdminModal(): void {
   notifyRender();
 }
 
-function updateAdminPinInput(val: string): void {
-  state.adminPinInput = val;
-}
-
-function submitAdminLogin(): void {
-  void loginAdminWithCloud(true);
-}
-
-function logoutSuperAdmin(): void {
-  state.isSuperAdmin = false;
-  if (state.currentUser) {
-    state.currentUser.isAdmin = false;
-    if (state.currentUser.role === 'admin') {
-      state.currentUser = {
-        role: 'student',
-        canAdmin: true,
-        username: 'azhar',
-        name: 'Azhar Hajid',
-        classCode: 'Maktabah Imam Syatiby'
-      };
-    }
-  }
-  saveState();
-  notifyRender();
-}
-
 function openKajianEditor(kind: KajianMarkerKind): void {
   if (!state.isSuperAdmin) return;
   const u = curUnit();
@@ -386,19 +352,6 @@ function closeKajianEditor(): void {
   state.kajianEditorKind = null;
   state.kajianDraftNote = '';
   notifyRender();
-}
-
-function setKajianDraftNote(val: string): void {
-  state.kajianDraftNote = val;
-}
-
-function saveKajianMarker(): void {
-  if (!state.kajianEditorKind) return;
-  saveKajianMarkerOnCurrentPage(state.kajianEditorKind, state.kajianDraftNote);
-}
-
-function removeKajianMarker(kind: KajianMarkerKind): void {
-  clearKajianMarker(state.currentBookId, kind);
 }
 
 function openKajianMarkerPage(bookId: string, kind: KajianMarkerKind): void {
@@ -499,64 +452,6 @@ function copyAccessConfig(): void {
   }, 2000);
 }
 
-function setLoginTab(tab: 'student' | 'admin'): void {
-  state.loginTab = tab;
-  state.loginError = '';
-  notifyRender();
-}
-
-function setStudentAuthMode(mode: 'login' | 'register'): void {
-  state.studentAuthMode = mode;
-  state.loginError = '';
-  notifyRender();
-}
-
-function updateAuthField(
-  field: 'loginUsername' | 'loginPassword' | 'regName' | 'regUsername' | 'regClass' | 'regPassword' | 'adminPinInput',
-  value: string
-): void {
-  state[field] = value;
-}
-
-function submitStudentLogin(): void {
-  void loginStudentWithCloud();
-}
-
-function submitStudentRegister(): void {
-  void registerStudentWithCloud();
-}
-
-function submitAdminPanelLogin(): void {
-  void loginAdminWithCloud(false);
-}
-
-function logoutAccount(): void {
-  logoutWithCloud();
-}
-
-function setLeaderboardFilter(bookId: string): void {
-  state.leaderboardBookFilter = bookId;
-  notifyRender();
-}
-
-function toggleLeaderboardExpand(username: string): void {
-  state.expandedLeaderboardUser = state.expandedLeaderboardUser === username ? null : username;
-  notifyRender();
-}
-
-function refreshLeaderboard(): void {
-  void loadLeaderboard();
-}
-
-function refreshAdminUsers(): void {
-  void loadAdminUsers();
-}
-
-function setAdminUserSearch(val: string): void {
-  state.adminUserSearch = val;
-  renderMainAndIcons();
-}
-
 function openResetPasswordModal(userId: number): void {
   const found = state.adminUsers.find((u) => u.id === userId) || null;
   if (!found) return;
@@ -572,45 +467,6 @@ function closeResetPasswordModal(): void {
   notifyRender();
 }
 
-function setResetNewPassword(val: string): void {
-  state.resetNewPassword = val;
-}
-
-function confirmResetStudentPassword(): void {
-  void submitResetStudentPassword();
-}
-
-function toggleAutoUpdate(): void {
-  state.autoUpdateEnabled = !state.autoUpdateEnabled;
-  saveState();
-  notifyRender();
-}
-
-function setLibSearch(val: string): void {
-  state.libSearch = val;
-  renderMainAndIcons();
-}
-
-function setSelectedCategory(cat: string): void {
-  state.selectedCategory = cat;
-  notifyRender();
-}
-
-function setTocSearch(val: string): void {
-  state.tocSearch = val;
-  renderMainAndIcons();
-}
-
-function clearDownloadError(): void {
-  state.downloadError = '';
-  notifyRender();
-}
-
-function setConfirmReset(val: boolean): void {
-  state.confirmReset = val;
-  notifyRender();
-}
-
 function resetAllProgress(): void {
   state.completedUnits = new Set();
   state.quizAnswers = {};
@@ -619,82 +475,322 @@ function resetAllProgress(): void {
   notifyRender();
 }
 
-Object.assign(window, {
-  setFrameMode,
-  setReaderTheme,
-  switchScreen,
-  handleNavPrimary,
-  openBook: (id: string) => void openBook(id),
-  removeOfflineBook: (id: string) => void removeOfflineBook(id),
-  toggleModule,
-  openUnitReader,
-  openUnitQuiz,
-  jumpToBookPage,
-  changePage,
-  setReaderMode,
-  adjustFontSize,
-  setReaderFont,
-  toggleHarakat,
-  togglePageBookmark,
-  openBookmark,
-  removeBookmark,
-  toggleUnitComplete,
-  answerQuiz,
-  toggleQuestionTranslation,
-  toggleTranslateAll,
-  resetUnitQuiz,
-  toggleFlagEditor,
-  setDraftFlagReason,
-  setDraftFlagNote,
-  closeFlagEditor,
-  saveQuestionFlag,
-  removeQuestionFlag,
-  jumpToFlaggedQuestion,
-  copyFlaggedReport,
-  openAdminModal,
-  closeAdminModal,
-  updateAdminPinInput,
-  submitAdminLogin,
-  logoutSuperAdmin,
-  openKajianEditor,
-  closeKajianEditor,
-  setKajianDraftNote,
-  saveKajianMarker,
-  removeKajianMarker,
-  openKajianMarkerPage,
-  shareKajianWa,
-  copyKajianSummary,
-  toggleBookLock,
-  toggleMaterialLock,
-  toggleQuizLock,
-  toggleModuleLock,
-  copyAccessConfig,
-  setLoginTab,
-  setStudentAuthMode,
-  updateAuthField,
-  submitStudentLogin,
-  submitStudentRegister,
-  submitAdminPanelLogin,
-  logoutAccount,
-  setLeaderboardFilter,
-  toggleLeaderboardExpand,
-  refreshLeaderboard,
-  refreshAdminUsers,
-  setAdminUserSearch,
-  openResetPasswordModal,
-  closeResetPasswordModal,
-  setResetNewPassword,
-  confirmResetStudentPassword,
-  toggleAutoUpdate,
-  checkAppUpdate: (silent?: boolean) => void checkAppUpdate(Boolean(silent)),
-  runAppUpdate: () => void runAppUpdate(),
-  syncNow: () => void syncProgressNow(true),
-  setLibSearch,
-  setSelectedCategory,
-  setTocSearch,
-  clearDownloadError,
-  setConfirmReset,
-  resetAllProgress
+function runEnterOrClickAction(action: string, el: HTMLElement): void {
+  switch (action) {
+    case 'set-frame-mode':
+      setFrameMode(el.dataset.mode === 'expanded' ? 'expanded' : 'phone');
+      break;
+    case 'set-reader-theme': {
+      const t = el.dataset.theme as ReaderTheme;
+      if (t === 'light' || t === 'cream' || t === 'dark') setReaderTheme(t);
+      break;
+    }
+    case 'switch-screen': {
+      const s = el.dataset.screen as ScreenName;
+      if (s === 'library' || s === 'toc' || s === 'reader' || s === 'quiz' || s === 'progress') {
+        switchScreen(s);
+      }
+      break;
+    }
+    case 'nav-primary':
+      handleNavPrimary();
+      break;
+    case 'open-book':
+      if (el.dataset.bookId) void openBook(el.dataset.bookId);
+      break;
+    case 'remove-offline-book':
+      if (el.dataset.bookId) void removeOfflineBook(el.dataset.bookId);
+      break;
+    case 'toggle-module':
+      if (el.dataset.moduleId) toggleModule(el.dataset.moduleId);
+      break;
+    case 'open-unit-reader':
+      if (el.dataset.unitId) openUnitReader(el.dataset.unitId, Number(el.dataset.pageIdx || 0));
+      break;
+    case 'open-unit-quiz':
+      if (el.dataset.unitId) openUnitQuiz(el.dataset.unitId);
+      break;
+    case 'jump-to-book-page':
+      jumpToBookPage(Number(el.dataset.bookPage || 1));
+      break;
+    case 'change-page':
+      changePage(Number(el.dataset.delta || 0));
+      break;
+    case 'set-reader-mode': {
+      const m = el.dataset.mode as ReaderMode;
+      if (m === 'ar' || m === 'bilingual' || m === 'id') setReaderMode(m);
+      break;
+    }
+    case 'adjust-font-size':
+      adjustFontSize(Number(el.dataset.delta || 0));
+      break;
+    case 'set-reader-font': {
+      const f = el.dataset.font as ReaderFont;
+      if (f === 'naskh' || f === 'plex' || f === 'tajawal') setReaderFont(f);
+      break;
+    }
+    case 'toggle-harakat':
+      toggleHarakat();
+      break;
+    case 'toggle-page-bookmark':
+      togglePageBookmark();
+      break;
+    case 'open-bookmark':
+      if (el.dataset.bookId && el.dataset.unitId) {
+        openBookmark(el.dataset.bookId, el.dataset.unitId, Number(el.dataset.pageIdx || 0));
+      }
+      break;
+    case 'remove-bookmark':
+      if (el.dataset.key) removeBookmark(el.dataset.key);
+      break;
+    case 'toggle-unit-complete':
+      if (el.dataset.unitId) toggleUnitComplete(el.dataset.unitId);
+      break;
+    case 'answer-quiz':
+      if (el.dataset.unitId) {
+        answerQuiz(el.dataset.unitId, Number(el.dataset.exIdx || 0), Number(el.dataset.optIdx || 0));
+      }
+      break;
+    case 'toggle-question-translation':
+      if (el.dataset.unitId) toggleQuestionTranslation(el.dataset.unitId, Number(el.dataset.exIdx || 0));
+      break;
+    case 'toggle-translate-all':
+      toggleTranslateAll();
+      break;
+    case 'reset-unit-quiz':
+      if (el.dataset.unitId) resetUnitQuiz(el.dataset.unitId);
+      break;
+    case 'toggle-flag-editor':
+      if (el.dataset.bookId && el.dataset.unitId && el.dataset.exId) {
+        toggleFlagEditor(el.dataset.bookId, el.dataset.unitId, el.dataset.exId);
+      }
+      break;
+    case 'set-draft-flag-reason':
+      if (el.dataset.reason) setDraftFlagReason(el.dataset.reason);
+      break;
+    case 'close-flag-editor':
+      closeFlagEditor();
+      break;
+    case 'save-question-flag':
+      if (el.dataset.bookId && el.dataset.unitId && el.dataset.exId) {
+        saveQuestionFlag(el.dataset.bookId, el.dataset.unitId, el.dataset.exId, Number(el.dataset.exIdx || 0));
+      }
+      break;
+    case 'remove-question-flag':
+      if (el.dataset.key) removeQuestionFlag(el.dataset.key);
+      break;
+    case 'jump-to-flagged-question':
+      if (el.dataset.bookId && el.dataset.unitId) jumpToFlaggedQuestion(el.dataset.bookId, el.dataset.unitId);
+      break;
+    case 'copy-flagged-report':
+      copyFlaggedReport();
+      break;
+    case 'open-admin-modal':
+      openAdminModal();
+      break;
+    case 'close-admin-modal':
+      closeAdminModal();
+      break;
+    case 'submit-admin-login':
+      void loginAdminWithCloud(true);
+      break;
+    case 'logout-super-admin':
+      void demoteSuperAdminWithCloud();
+      break;
+    case 'open-kajian-editor': {
+      const k = el.dataset.kind as KajianMarkerKind;
+      if (k === 'planned' || k === 'completed') openKajianEditor(k);
+      break;
+    }
+    case 'close-kajian-editor':
+      closeKajianEditor();
+      break;
+    case 'save-kajian-marker':
+      if (state.kajianEditorKind) saveKajianMarkerOnCurrentPage(state.kajianEditorKind, state.kajianDraftNote);
+      break;
+    case 'remove-kajian-marker': {
+      const k = el.dataset.kind as KajianMarkerKind;
+      if (k === 'planned' || k === 'completed') clearKajianMarker(state.currentBookId, k);
+      break;
+    }
+    case 'open-kajian-marker-page': {
+      const k = el.dataset.kind as KajianMarkerKind;
+      if (el.dataset.bookId && (k === 'planned' || k === 'completed')) {
+        openKajianMarkerPage(el.dataset.bookId, k);
+      }
+      break;
+    }
+    case 'share-kajian-wa':
+      if (el.dataset.bookId) shareKajianWa(el.dataset.bookId);
+      break;
+    case 'copy-kajian-summary':
+      if (el.dataset.bookId) copyKajianSummary(el.dataset.bookId);
+      break;
+    case 'toggle-book-lock':
+      if (el.dataset.bookId) toggleBookLock(el.dataset.bookId);
+      break;
+    case 'toggle-material-lock':
+      if (el.dataset.bookId && el.dataset.unitId) toggleMaterialLock(el.dataset.bookId, el.dataset.unitId);
+      break;
+    case 'toggle-quiz-lock':
+      if (el.dataset.bookId && el.dataset.unitId) toggleQuizLock(el.dataset.bookId, el.dataset.unitId);
+      break;
+    case 'toggle-module-lock':
+      if (el.dataset.bookId && el.dataset.moduleId) toggleModuleLock(el.dataset.bookId, el.dataset.moduleId);
+      break;
+    case 'copy-access-config':
+      copyAccessConfig();
+      break;
+    case 'set-login-tab':
+      state.loginTab = el.dataset.tab === 'admin' ? 'admin' : 'student';
+      state.loginError = '';
+      notifyRender();
+      break;
+    case 'set-student-auth-mode':
+      state.studentAuthMode = el.dataset.mode === 'register' ? 'register' : 'login';
+      state.loginError = '';
+      notifyRender();
+      break;
+    case 'submit-student-login':
+      void loginStudentWithCloud();
+      break;
+    case 'submit-student-register':
+      void registerStudentWithCloud();
+      break;
+    case 'submit-admin-panel-login':
+      void loginAdminWithCloud(false);
+      break;
+    case 'logout-account':
+      logoutWithCloud();
+      break;
+    case 'set-leaderboard-filter':
+      state.leaderboardBookFilter = el.dataset.bookId || 'all';
+      notifyRender();
+      break;
+    case 'toggle-leaderboard-expand': {
+      const pKey = el.dataset.participantKey || '';
+      if (pKey) {
+        state.expandedLeaderboardUser = state.expandedLeaderboardUser === pKey ? null : pKey;
+        notifyRender();
+      }
+      break;
+    }
+    case 'refresh-leaderboard':
+      void loadLeaderboard();
+      break;
+    case 'refresh-admin-users':
+      void loadAdminUsers();
+      break;
+    case 'open-reset-password-modal':
+      openResetPasswordModal(Number(el.dataset.userId || 0));
+      break;
+    case 'close-reset-password-modal':
+      closeResetPasswordModal();
+      break;
+    case 'confirm-reset-student-password':
+      void submitResetStudentPassword();
+      break;
+    case 'toggle-auto-update':
+      state.autoUpdateEnabled = !state.autoUpdateEnabled;
+      saveState();
+      notifyRender();
+      break;
+    case 'check-app-update':
+      void checkAppUpdate(false);
+      break;
+    case 'run-app-update':
+      void runAppUpdate();
+      break;
+    case 'sync-now':
+      void syncProgressNow(true);
+      break;
+    case 'set-selected-category':
+      state.selectedCategory = el.dataset.category || 'Semua';
+      notifyRender();
+      break;
+    case 'clear-download-error':
+      state.downloadError = '';
+      notifyRender();
+      break;
+    case 'set-confirm-reset':
+      state.confirmReset = el.dataset.confirm === 'true';
+      notifyRender();
+      break;
+    case 'reset-all-progress':
+      resetAllProgress();
+      break;
+  }
+}
+
+document.addEventListener('click', (ev) => {
+  const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-action]');
+  if (!target || (target as HTMLButtonElement).disabled) return;
+  const action = target.dataset.action;
+  if (action) runEnterOrClickAction(action, target);
+});
+
+document.addEventListener('input', (ev) => {
+  const target = ev.target as HTMLInputElement | null;
+  const inputAction = target?.dataset?.inputAction;
+  if (!target || !inputAction) return;
+  switch (inputAction) {
+    case 'lib-search':
+      state.libSearch = target.value;
+      renderMainAndIcons();
+      break;
+    case 'toc-search':
+      state.tocSearch = target.value;
+      renderMainAndIcons();
+      break;
+    case 'admin-user-search':
+      state.adminUserSearch = target.value;
+      renderMainAndIcons();
+      break;
+    case 'auth-field': {
+      const f = target.dataset.field as
+        | 'loginUsername'
+        | 'loginPassword'
+        | 'regName'
+        | 'regUsername'
+        | 'regClass'
+        | 'regPassword'
+        | 'adminPinInput'
+        | undefined;
+      if (f && f in state) {
+        state[f] = target.value;
+      }
+      break;
+    }
+    case 'draft-flag-note':
+      state.draftFlagNote = target.value;
+      break;
+    case 'kajian-draft-note':
+      state.kajianDraftNote = target.value;
+      break;
+    case 'admin-pin-input':
+      state.adminPinInput = target.value;
+      break;
+    case 'reset-new-password':
+      state.resetNewPassword = target.value;
+      break;
+  }
+});
+
+document.addEventListener('change', (ev) => {
+  const target = ev.target as HTMLSelectElement | null;
+  if (target?.dataset?.changeAction === 'open-unit-quiz') {
+    openUnitQuiz(target.value);
+  }
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter') return;
+  const target = ev.target as HTMLElement | null;
+  const enterAction = target?.dataset?.enterAction;
+  if (target && enterAction) {
+    ev.preventDefault();
+    runEnterOrClickAction(enterAction, target);
+  }
 });
 
 subscribe(renderApp);

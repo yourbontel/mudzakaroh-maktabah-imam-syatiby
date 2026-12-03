@@ -91,7 +91,7 @@ body {
   width: min(860px, calc(100vw - 32px));
 }
 
-/* Native mobile & Capacitor WebView: edge-to-edge full screen */
+/* Layar ponsel / PWA sempit: tampilan penuh tepi ke tepi */
 @media (max-width: 520px) {
   .stage-wrapper {
     padding: 0;
@@ -112,24 +112,6 @@ body {
   .android-gesture-bar {
     display: none !important;
   }
-}
-
-.is-native-app .stage-wrapper {
-  padding: 0;
-  gap: 0;
-}
-.is-native-app .desktop-toolbar,
-.is-native-app .android-status-bar,
-.is-native-app .android-gesture-bar {
-  display: none !important;
-}
-.is-native-app .phone-frame,
-.is-native-app .phone-frame.expanded {
-  width: 100vw;
-  height: 100dvh;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
 }
 
 .arabic-body {

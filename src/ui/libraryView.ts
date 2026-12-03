@@ -1,5 +1,5 @@
 import { getAllBooksStats, getBookStats, isBookLocked, state } from '../state/store';
-import { escapeHtml } from '../utils/formatters';
+import { escapeHtml, safeInt } from '../utils/formatters';
 
 export function renderLibrary(): string {
   const catalog = state.catalog;
@@ -8,7 +8,7 @@ export function renderLibrary(): string {
   }
 
   const g = getAllBooksStats();
-  const pct = Math.round((g.completed / Math.max(1, g.totalUnits)) * 100);
+  const pct = Math.max(0, Math.min(100, Math.round((g.completed / Math.max(1, g.totalUnits)) * 100)));
   const cats = ['Semua', ...catalog.categories];
   const q = state.libSearch.trim().toLowerCase();
 
@@ -33,11 +33,13 @@ export function renderLibrary(): string {
   const cardsHtml = books
     .map((b) => {
       const bs = getBookStats(b.book_id);
-      const bpct = Math.round((bs.completed / Math.max(1, bs.totalUnits)) * 100);
+      const bpct = Math.max(0, Math.min(100, Math.round((bs.completed / Math.max(1, bs.totalUnits)) * 100)));
       const isDl = state.downloadedBooks.has(b.book_id);
       const isDownloading = state.downloadingBookId === b.book_id;
       const locked = isBookLocked(b.book_id);
       const bmKajian = state.kajianMarkers[b.book_id];
+      const bookIdEsc = escapeHtml(b.book_id);
+      const sizeKb = safeInt(b.package.size_kb);
 
       return `
         <div class="bg-paper border border-hairline rounded-2xl p-4 space-y-2.5">
@@ -48,13 +50,13 @@ export function renderLibrary(): string {
                 ? `
               <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-emeraldDeep">
                 <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
-                <span>Tersimpan Offline (${b.package.size_kb} KB)</span>
+                <span>Tersimpan Offline (${sizeKb} KB)</span>
               </span>
             `
                 : `
               <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-goldMuted">
                 <i data-lucide="cloud-download" class="w-3.5 h-3.5"></i>
-                <span>On-Demand • ${b.package.size_kb} KB</span>
+                <span>On-Demand • ${sizeKb} KB</span>
               </span>
             `
             }
@@ -71,10 +73,10 @@ export function renderLibrary(): string {
               ? `
             <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-ivory border border-hairline text-[10px]">
               <div class="flex items-center gap-2 flex-wrap min-w-0">
-                ${bmKajian.completed ? `<span class="font-semibold text-goldMuted">🏁 Batas hlm. ${bmKajian.completed.bookPage}</span>` : ''}
-                ${bmKajian.planned ? `<span class="font-semibold text-emeraldDeep">📌 Kajian hlm. ${bmKajian.planned.bookPage}</span>` : ''}
+                ${bmKajian.completed ? `<span class="font-semibold text-goldMuted">🏁 Batas hlm. ${safeInt(bmKajian.completed.bookPage)}</span>` : ''}
+                ${bmKajian.planned ? `<span class="font-semibold text-emeraldDeep">📌 Kajian hlm. ${safeInt(bmKajian.planned.bookPage)}</span>` : ''}
               </div>
-              <button onclick="shareKajianWa('${b.book_id}')" class="shrink-0 px-2 py-0.5 rounded-md bg-emeraldSoft text-emeraldDeep font-semibold flex items-center gap-1">
+              <button data-action="share-kajian-wa" data-book-id="${bookIdEsc}" class="shrink-0 px-2 py-0.5 rounded-md bg-emeraldSoft text-emeraldDeep font-semibold flex items-center gap-1">
                 <i data-lucide="share-2" class="w-3 h-3"></i><span>WA</span>
               </button>
             </div>
@@ -83,8 +85,8 @@ export function renderLibrary(): string {
           }
 
           <div class="flex items-center justify-between text-[11px] text-inkLight pt-1">
-            <span>${b.stats.total_modules} Modul • ${b.stats.total_units} Unit • ${b.stats.total_pages || b.stats.total_book_pages || 0} hlm</span>
-            <span class="font-semibold text-goldMuted">${b.stats.total_exercises} Soal</span>
+            <span>${safeInt(b.stats.total_modules)} Modul • ${safeInt(b.stats.total_units)} Unit • ${safeInt(b.stats.total_pages ?? b.stats.total_book_pages)} hlm</span>
+            <span class="font-semibold text-goldMuted">${safeInt(b.stats.total_exercises)} Soal</span>
           </div>
 
           <div class="w-full h-1.5 bg-ivory rounded-full overflow-hidden border border-hairline">
@@ -92,7 +94,7 @@ export function renderLibrary(): string {
           </div>
 
           <div class="flex items-center gap-2">
-            <button onclick="openBook('${b.book_id}')" ${isDownloading || locked ? 'disabled' : ''} class="flex-1 py-2.5 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition-colors ${
+            <button data-action="open-book" data-book-id="${bookIdEsc}" ${isDownloading || locked ? 'disabled' : ''} class="flex-1 py-2.5 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition-colors ${
         locked
           ? 'bg-ivory border border-hairline text-inkLight opacity-70 cursor-not-allowed'
           : isDl
@@ -108,23 +110,23 @@ export function renderLibrary(): string {
                   : isDownloading
                     ? `
                 <span class="w-3.5 h-3.5 border-2 border-emeraldDeep border-t-transparent rounded-full animate-spin"></span>
-                <span>Mengunduh &amp; Ekstrak (${state.downloadProgress}%)...</span>
+                <span>Mengunduh &amp; Ekstrak (${safeInt(state.downloadProgress)}%)...</span>
               `
                     : isDl
                       ? `
                 <i data-lucide="book-open" class="w-4 h-4"></i>
-                <span>Buka Kitab (${bs.completed}/${bs.totalUnits} Unit)</span>
+                <span>Buka Kitab (${safeInt(bs.completed)}/${safeInt(bs.totalUnits)} Unit)</span>
               `
                       : `
                 <i data-lucide="download" class="w-4 h-4"></i>
-                <span>Unduh Offline (${b.package.size_kb} KB)</span>
+                <span>Unduh Offline (${sizeKb} KB)</span>
               `
               }
             </button>
             ${
               state.isSuperAdmin
                 ? `
-              <button onclick="toggleBookLock('${b.book_id}')" title="${
+              <button data-action="toggle-book-lock" data-book-id="${bookIdEsc}" title="${
                     state.lockedBooks.has(b.book_id) ? 'Buka kunci kitab' : 'Kunci kitab'
                   }" class="py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1 ${
                     state.lockedBooks.has(b.book_id)
@@ -153,7 +155,7 @@ export function renderLibrary(): string {
             <p class="text-xs font-bold text-ink">Pembaruan Aplikasi v${escapeHtml(state.remoteManifest.version)} Tersedia</p>
             <p class="text-[10px] text-inkMuted truncate">Sinkronisasi katalog library.json &amp; optimasi offline</p>
           </div>
-          <button onclick="runAppUpdate()" class="shrink-0 px-3 py-1.5 rounded-xl bg-emeraldDeep text-white text-[11px] font-semibold">Perbarui</button>
+          <button data-action="run-app-update" class="shrink-0 px-3 py-1.5 rounded-xl bg-emeraldDeep text-white text-[11px] font-semibold">Perbarui</button>
         </div>
       `
           : ''
@@ -163,7 +165,7 @@ export function renderLibrary(): string {
           ? `
         <div class="bg-[#FEF2F2] border border-[#B91C1C]/30 rounded-2xl p-3 text-xs text-[#B91C1C] flex items-center justify-between gap-2">
           <span>${escapeHtml(state.downloadError)}</span>
-          <button onclick="clearDownloadError()" class="shrink-0 underline font-semibold text-[11px]">Tutup</button>
+          <button data-action="clear-download-error" class="shrink-0 underline font-semibold text-[11px]">Tutup</button>
         </div>
       `
           : ''
@@ -171,27 +173,27 @@ export function renderLibrary(): string {
       <div class="bg-paper border border-hairline rounded-2xl p-3.5">
         <div class="flex items-center justify-between text-xs mb-1.5">
           <span class="font-semibold text-ink">Progres Perpustakaan</span>
-          <span class="font-semibold text-emeraldDeep">${g.completed}/${g.totalUnits} Unit (${pct}%)</span>
+          <span class="font-semibold text-emeraldDeep">${safeInt(g.completed)}/${safeInt(g.totalUnits)} Unit (${pct}%)</span>
         </div>
         <div class="w-full h-2 bg-ivory rounded-full overflow-hidden border border-hairline">
           <div class="h-full bg-emeraldDeep rounded-full transition-all" style="width: ${pct}%"></div>
         </div>
         <div class="flex items-center justify-between text-[11px] text-inkLight mt-2">
-          <span>${catalog.books.length} Kitab Tersedia (library.json)</span>
-          <span>Latihan: ${g.correct}/${g.totalEx} Benar</span>
+          <span>${safeInt(catalog.books.length)} Kitab Tersedia (library.json)</span>
+          <span>Latihan: ${safeInt(g.correct)}/${safeInt(g.totalEx)} Benar</span>
         </div>
       </div>
 
       <div class="space-y-2">
         <div class="relative">
           <i data-lucide="search" class="w-4 h-4 text-inkLight absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-          <input data-search-id="libSearch" type="text" value="${escapeHtml(state.libSearch)}" oninput="setLibSearch(this.value)" placeholder="Cari judul kitab atau penulis..." class="w-full pl-9 pr-3 py-2.5 bg-paper border border-hairline rounded-xl text-xs focus:outline-none focus:border-emeraldDeep" />
+          <input data-search-id="libSearch" data-input-action="lib-search" type="text" value="${escapeHtml(state.libSearch)}" placeholder="Cari judul kitab atau penulis..." class="w-full pl-9 pr-3 py-2.5 bg-paper border border-hairline rounded-xl text-xs focus:outline-none focus:border-emeraldDeep" />
         </div>
         <div class="flex items-center gap-1.5 overflow-x-auto android-scroll pb-0.5">
           ${cats
             .map(
               (c) =>
-                `<button onclick="setSelectedCategory('${escapeHtml(c)}')" class="shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                `<button data-action="set-selected-category" data-category="${escapeHtml(c)}" class="shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
                   state.selectedCategory === c
                     ? 'bg-emeraldDeep text-white border-emeraldDeep'
                     : 'bg-paper text-inkMuted border-hairline'

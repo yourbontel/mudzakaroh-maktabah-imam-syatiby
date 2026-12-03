@@ -85,7 +85,7 @@ import {
   isQuizLocked,
   state
 } from '../state/store';
-import { escapeHtml } from '../utils/formatters';
+import { escapeHtml, safeInt } from '../utils/formatters';
 import { renderLibrary } from './libraryView';
 import { renderLoginScreen } from './loginView';
 import { renderProgress } from './progressView';
@@ -111,7 +111,7 @@ export function renderHeader(): void {
           <div class="flex items-center gap-1.5">
             ${
               state.currentUser?.canAdmin && !state.isSuperAdmin
-                ? `<button onclick="openAdminModal()" title="Masuk Super Admin" class="p-1 rounded-full bg-paper border border-hairline text-inkMuted hover:text-goldMuted"><i data-lucide="shield" class="w-3.5 h-3.5"></i></button>`
+                ? `<button data-action="open-admin-modal" title="Masuk Super Admin" class="p-1 rounded-full bg-paper border border-hairline text-inkMuted hover:text-goldMuted"><i data-lucide="shield" class="w-3.5 h-3.5"></i></button>`
                 : ''
             }
             ${themeSwitcherHtml()}
@@ -137,7 +137,7 @@ export function renderHeader(): void {
       ${adminBadgeHtml()}
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <button onclick="switchScreen('library')" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emeraldDeep hover:underline">
+          <button data-action="switch-screen" data-screen="library" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emeraldDeep hover:underline">
             <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
             <span>Perpustakaan</span>
           </button>
@@ -157,18 +157,19 @@ export function renderHeader(): void {
     const qStats = getUnitQuizStats(state.currentBookId, u.unit_id);
     const isReader = state.screen === 'reader';
     const quizLocked = isQuizLocked(state.currentBookId, u.unit_id);
+    const unitIdEsc = escapeHtml(u.unit_id);
 
     header.innerHTML = `
       <div class="space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <button onclick="switchScreen('toc')" class="p-1.5 -ml-1.5 rounded-full hover:bg-hairline/50 text-ink" title="Kembali ke Daftar Isi">
+          <button data-action="switch-screen" data-screen="toc" class="p-1.5 -ml-1.5 rounded-full hover:bg-hairline/50 text-ink" title="Kembali ke Daftar Isi">
             <i data-lucide="arrow-left" class="w-5 h-5"></i>
           </button>
           <div class="flex-1 min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-goldMuted">Unit ${u.unit_number} • hlm. ${u.book_page_start}–${u.book_page_end}</p>
+            <p class="text-[10px] font-semibold uppercase tracking-wide text-goldMuted">Unit ${safeInt(u.unit_number)} • hlm. ${safeInt(u.book_page_start)}–${safeInt(u.book_page_end)}</p>
             <h2 class="text-xs font-semibold text-ink truncate">${escapeHtml(u.title_id)}</h2>
           </div>
-          <button onclick="toggleUnitComplete('${u.unit_id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors ${
+          <button data-action="toggle-unit-complete" data-unit-id="${unitIdEsc}" class="shrink-0 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors ${
             done ? 'bg-emeraldDeep text-white border-emeraldDeep' : 'bg-paper text-inkMuted border-hairline'
           }">
             <i data-lucide="${done ? 'check-circle-2' : 'circle'}" class="w-3.5 h-3.5"></i>
@@ -176,13 +177,13 @@ export function renderHeader(): void {
           </button>
         </div>
         <div class="grid grid-cols-2 gap-1 bg-paper border border-hairline rounded-xl p-1">
-          <button onclick="switchScreen('reader')" class="py-1.5 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+          <button data-action="switch-screen" data-screen="reader" class="py-1.5 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
             isReader ? 'bg-emeraldDeep text-white' : 'text-inkMuted hover:text-ink'
           }">
             <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
-            <span>Materi (${u.pages.length} hlm)</span>
+            <span>Materi (${safeInt(u.pages.length)} hlm)</span>
           </button>
-          <button onclick="openUnitQuiz('${u.unit_id}')" ${quizLocked ? 'disabled' : ''} class="py-1.5 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+          <button data-action="open-unit-quiz" data-unit-id="${unitIdEsc}" ${quizLocked ? 'disabled' : ''} class="py-1.5 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
             quizLocked
               ? 'opacity-45 cursor-not-allowed text-inkLight'
               : !isReader
@@ -193,7 +194,7 @@ export function renderHeader(): void {
             <span>${
               quizLocked
                 ? 'Latihan Terkunci'
-                : `Latihan (${qStats.answered > 0 ? `${qStats.correct}/${qStats.total}` : `${u.exercises.length} Soal`})`
+                : `Latihan (${qStats.answered > 0 ? `${safeInt(qStats.correct)}/${safeInt(qStats.total)}` : `${safeInt(u.exercises.length)} Soal`})`
             }</span>
           </button>
         </div>
@@ -235,7 +236,7 @@ export function renderMain(): void {
   else main.innerHTML = renderProgress();
 
   if (searchId) {
-    const nextInput = main.querySelector<HTMLInputElement>(`input[data-search-id="${searchId}"]`);
+    const nextInput = main.querySelector<HTMLInputElement>(`input[data-search-id="${CSS.escape(searchId)}"]`);
     if (nextInput) {
       nextInput.focus();
       if (selStart !== null && selEnd !== null) {
@@ -282,24 +283,24 @@ export function renderAdminModal(): void {
               <i data-lucide="${isPlanned ? 'calendar' : 'flag'}" class="w-4 h-4 ${isPlanned ? 'text-emeraldDeep' : 'text-goldMuted'}"></i>
               <h3 class="text-sm font-bold text-ink">${isPlanned ? 'Tandai Akan Dibahas (Kajian)' : 'Tandai Batas Selesai Kajian'}</h3>
             </div>
-            <button onclick="closeKajianEditor()" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
+            <button data-action="close-kajian-editor" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
           </div>
           <p class="text-xs text-inkMuted leading-relaxed">
-            Halaman Kitab <strong>${page?.book_page ?? '-'}</strong> • Unit ${u?.unit_number ?? '-'}: ${escapeHtml(u?.title_id || '')}
+            Halaman Kitab <strong>${page ? safeInt(page.book_page) : '-'}</strong> • Unit ${u ? safeInt(u.unit_number) : '-'}: ${escapeHtml(u?.title_id || '')}
           </p>
           <div>
             <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Catatan Kajian (Opsional)</label>
-            <input type="text" value="${escapeHtml(state.kajianDraftNote)}" oninput="setKajianDraftNote(this.value)" onkeydown="if(event.key==='Enter')saveKajianMarker()" placeholder="${
+            <input type="text" value="${escapeHtml(state.kajianDraftNote)}" data-input-action="kajian-draft-note" data-enter-action="save-kajian-marker" placeholder="${
               isPlanned ? 'Contoh: Kajian Ahad pagi, bab qiyas...' : 'Contoh: Selesai sampai pembahasan ke-3...'
             }" class="w-full px-3 py-2 rounded-xl border border-hairline text-xs focus:outline-none focus:border-emeraldDeep" />
           </div>
           <div class="flex gap-2 pt-1">
             ${
               samePage
-                ? `<button onclick="removeKajianMarker('${kind}')" class="px-3 py-2 rounded-xl border border-[#B91C1C]/35 text-[11px] font-semibold text-[#B91C1C]">Hapus</button>`
-                : `<button onclick="closeKajianEditor()" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>`
+                ? `<button data-action="remove-kajian-marker" data-kind="${escapeHtml(kind)}" class="px-3 py-2 rounded-xl border border-[#B91C1C]/35 text-[11px] font-semibold text-[#B91C1C]">Hapus</button>`
+                : `<button data-action="close-kajian-editor" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>`
             }
-            <button onclick="saveKajianMarker()" class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Simpan Penanda</button>
+            <button data-action="save-kajian-marker" class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Simpan Penanda</button>
           </div>
         </div>
       </div>
@@ -316,20 +317,20 @@ export function renderAdminModal(): void {
               <i data-lucide="key-round" class="w-4 h-4 text-emeraldDeep"></i>
               <h3 class="text-sm font-bold text-ink">Reset Kata Sandi Pelajar</h3>
             </div>
-            <button onclick="closeResetPasswordModal()" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
+            <button data-action="close-reset-password-modal" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
           </div>
           <div class="p-2.5 rounded-xl bg-ivory border border-hairline text-xs">
             <p class="font-bold text-ink">${escapeHtml(u.name)}</p>
             <p class="text-[11px] text-inkMuted">@${escapeHtml(u.username)} • ${escapeHtml(u.classCode)}</p>
           </div>
           <div>
-            <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Kata Sandi Baru (Min. 4 karakter)</label>
-            <input type="text" value="${escapeHtml(state.resetNewPassword)}" oninput="setResetNewPassword(this.value)" onkeydown="if(event.key==='Enter')confirmResetStudentPassword()" placeholder="Masukkan kata sandi baru..." class="w-full px-3 py-2 rounded-xl border border-hairline text-xs focus:outline-none focus:border-emeraldDeep" />
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Kata Sandi Baru (Min. 8 karakter)</label>
+            <input type="password" value="${escapeHtml(state.resetNewPassword)}" data-input-action="reset-new-password" data-enter-action="confirm-reset-student-password" placeholder="Masukkan kata sandi baru..." class="w-full px-3 py-2 rounded-xl border border-hairline text-xs focus:outline-none focus:border-emeraldDeep" />
             ${state.resetPasswordMessage ? `<p class="text-[11px] text-[#B91C1C] mt-1 font-medium">${escapeHtml(state.resetPasswordMessage)}</p>` : ''}
           </div>
           <div class="flex gap-2 pt-1">
-            <button onclick="closeResetPasswordModal()" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>
-            <button onclick="confirmResetStudentPassword()" ${state.resetPasswordLoading ? 'disabled' : ''} class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">${state.resetPasswordLoading ? 'Menyimpan...' : 'Simpan Sandi'}</button>
+            <button data-action="close-reset-password-modal" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>
+            <button data-action="confirm-reset-student-password" ${state.resetPasswordLoading ? 'disabled' : ''} class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">${state.resetPasswordLoading ? 'Menyimpan...' : 'Simpan Sandi'}</button>
           </div>
         </div>
       </div>
@@ -348,17 +349,17 @@ export function renderAdminModal(): void {
             <i data-lucide="shield" class="w-4 h-4 text-goldMuted"></i>
             <h3 class="text-sm font-bold text-ink">Masuk Super Admin</h3>
           </div>
-          <button onclick="closeAdminModal()" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
+          <button data-action="close-admin-modal" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
         <p class="text-xs text-inkMuted leading-relaxed">Akun Super Admin dapat mengunci/membuka akses kitab, menandai halaman kajian, serta mereset sandi pelajar.</p>
         <div>
           <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">PIN / Kata Sandi Super Admin</label>
-          <input type="password" inputmode="numeric" value="${escapeHtml(state.adminPinInput)}" oninput="updateAdminPinInput(this.value)" onkeydown="if(event.key==='Enter')submitAdminLogin()" placeholder="Masukkan PIN Super Admin..." class="w-full px-3 py-2 rounded-xl border border-hairline text-sm tracking-widest focus:outline-none" />
+          <input type="password" value="${escapeHtml(state.adminPinInput)}" data-input-action="admin-pin-input" data-enter-action="submit-admin-login" placeholder="Masukkan sandi Super Admin..." class="w-full px-3 py-2 rounded-xl border border-hairline text-sm tracking-widest focus:outline-none" />
           ${state.adminPinError ? `<p class="text-[11px] text-[#B91C1C] mt-1 font-medium">${escapeHtml(state.adminPinError)}</p>` : ''}
         </div>
         <div class="flex gap-2 pt-1">
-          <button onclick="closeAdminModal()" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>
-          <button onclick="submitAdminLogin()" class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Masuk Admin</button>
+          <button data-action="close-admin-modal" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>
+          <button data-action="submit-admin-login" class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Masuk Admin</button>
         </div>
       </div>
     </div>
@@ -385,8 +386,8 @@ export function renderApp(): void {
 
   const toolbarSummary = document.getElementById('toolbarSummary');
   if (toolbarSummary) {
-    const totalBooks = state.catalog.books.length;
-    const totalEx = state.catalog.books.reduce((acc, b) => acc + (b.stats.total_exercises || 0), 0);
+    const totalBooks = safeInt(state.catalog.books.length);
+    const totalEx = state.catalog.books.reduce((acc, b) => acc + safeInt(b.stats.total_exercises), 0);
     toolbarSummary.textContent = `• ${totalBooks} Kitab • ${totalEx} Soal`;
   }
 

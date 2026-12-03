@@ -1,5 +1,7 @@
-# Proteksi file konfigurasi dan SQLite agar tidak bisa diunduh lewat browser
-<FilesMatch "\.(sqlite|db|sql|log|bak)$">
+Options -Indexes
+
+# Proteksi file konfigurasi, skema, dan SQLite (termasuk file WAL/SHM) agar tidak bisa diakses lewat browser
+<FilesMatch "\.(sqlite|sqlite3|db|sql|log|bak|wal|shm|sqlite-wal|sqlite-shm|env|ini)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

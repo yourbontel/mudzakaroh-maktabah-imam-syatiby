@@ -1,39 +1,40 @@
 import { buildScoreSummary, getAllBooksStats, getBookStats, state } from '../state/store';
-import { escapeHtml } from '../utils/formatters';
+import { escapeHtml, safeInt } from '../utils/formatters';
 
 export function renderProgress(): string {
   const catalog = state.catalog;
   const g = getAllBooksStats();
   const myScore = buildScoreSummary();
-  const readPct = Math.round((g.completed / Math.max(1, g.totalUnits)) * 100);
+  const readPct = Math.max(0, Math.min(100, Math.round((g.completed / Math.max(1, g.totalUnits)) * 100)));
   const acc = g.answered > 0 ? Math.round((g.correct / g.answered) * 100) : 0;
 
   const bookRows = (catalog?.books || [])
     .map((b) => {
       const s = getBookStats(b.book_id);
-      const pct = Math.round((s.completed / Math.max(1, s.totalUnits)) * 100);
+      const pct = Math.max(0, Math.min(100, Math.round((s.completed / Math.max(1, s.totalUnits)) * 100)));
       const bookScore = s.answered > 0 ? Math.round((s.correct / s.answered) * 100) : 0;
       const isDl = state.downloadedBooks.has(b.book_id);
+      const bookIdEsc = escapeHtml(b.book_id);
       return `
         <div class="py-3 first:pt-0 last:pb-0">
           <div class="flex items-center justify-between text-xs mb-1">
             <span class="font-semibold text-ink truncate pr-2">${escapeHtml(b.title_id)}</span>
-            <span class="text-emeraldDeep font-semibold shrink-0">${s.completed}/${s.totalUnits}</span>
+            <span class="text-emeraldDeep font-semibold shrink-0">${safeInt(s.completed)}/${safeInt(s.totalUnits)}</span>
           </div>
           <div class="w-full h-1.5 bg-ivory rounded-full overflow-hidden border border-hairline">
             <div class="h-full bg-emeraldDeep rounded-full" style="width: ${pct}%"></div>
           </div>
           <div class="flex items-center justify-between text-[10px] text-inkLight mt-1">
             <span>${escapeHtml(b.category)} • ${
-              s.answered > 0 ? `Nilai ${bookScore} • ` : ''
-            }Latihan: ${s.correct}/${s.totalEx} benar</span>
+              s.answered > 0 ? `Nilai ${safeInt(bookScore)} • ` : ''
+            }Latihan: ${safeInt(s.correct)}/${safeInt(s.totalEx)} benar</span>
             <div class="flex items-center gap-2.5">
               ${
                 isDl
-                  ? `<button onclick="removeOfflineBook('${b.book_id}')" class="text-inkLight hover:text-[#B91C1C]">Hapus Cache</button>`
+                  ? `<button data-action="remove-offline-book" data-book-id="${bookIdEsc}" class="text-inkLight hover:text-[#B91C1C]">Hapus Cache</button>`
                   : ''
               }
-              <button onclick="openBook('${b.book_id}')" class="text-emeraldDeep font-semibold hover:underline">${
+              <button data-action="open-book" data-book-id="${bookIdEsc}" class="text-emeraldDeep font-semibold hover:underline">${
                 isDl ? 'Buka →' : 'Unduh →'
               }</button>
             </div>
@@ -55,14 +56,16 @@ export function renderProgress(): string {
 
   const lbFilter = state.leaderboardBookFilter || 'all';
   const lbRows = state.leaderboard
-    .map((entry) => {
+    .map((entry, idx) => {
       const bookStat = lbFilter !== 'all' ? entry.books?.[lbFilter] : undefined;
-      const correct = lbFilter === 'all' ? entry.totalCorrect : bookStat?.correct || 0;
-      const answered = lbFilter === 'all' ? entry.totalAnswered : bookStat?.answered || 0;
-      const score = lbFilter === 'all' ? entry.score : bookStat?.score || 0;
-      const completedUnits = lbFilter === 'all' ? entry.completedUnits : bookStat?.completedUnits || 0;
+      const correct = safeInt(lbFilter === 'all' ? entry.totalCorrect : bookStat?.correct);
+      const answered = safeInt(lbFilter === 'all' ? entry.totalAnswered : bookStat?.answered);
+      const score = safeInt(lbFilter === 'all' ? entry.score : bookStat?.score);
+      const completedUnits = safeInt(lbFilter === 'all' ? entry.completedUnits : bookStat?.completedUnits);
+      const participantKey = entry.participantKey || entry.username || `p_${idx}`;
       return {
         entry,
+        participantKey,
         correct,
         answered,
         score,
@@ -74,7 +77,7 @@ export function renderProgress(): string {
       if (b.correct !== a.correct) return b.correct - a.correct;
       if (b.score !== a.score) return b.score - a.score;
       if (b.completedUnits !== a.completedUnits) return b.completedUnits - a.completedUnits;
-      return a.entry.name.localeCompare(b.entry.name);
+      return String(a.entry.name || '').localeCompare(String(b.entry.name || ''));
     });
 
   const adminQuery = state.adminUserSearch.trim().toLowerCase();
@@ -87,6 +90,8 @@ export function renderProgress(): string {
       u.classCode.toLowerCase().includes(adminQuery)
     );
   });
+
+  const updatePct = Math.max(0, Math.min(100, safeInt(state.updateProgress)));
 
   return `
     <div class="p-4 space-y-3">
@@ -102,7 +107,7 @@ export function renderProgress(): string {
   }</p>
               <p class="text-[10px] text-inkLight">${escapeHtml(state.currentUser ? state.currentUser.classCode : 'Pelajar')}${
     state.isSuperAdmin
-      ? ` • ${state.lockedBooks.size} kitab, ${state.lockedMaterials.size} materi, ${state.lockedQuizzes.size} soal dikunci`
+      ? ` • ${safeInt(state.lockedBooks.size)} kitab, ${safeInt(state.lockedMaterials.size)} materi, ${safeInt(state.lockedQuizzes.size)} soal dikunci`
       : ''
   }</p>
             </div>
@@ -110,12 +115,12 @@ export function renderProgress(): string {
           <div class="flex items-center gap-1.5">
             ${
               state.isSuperAdmin
-                ? `<button onclick="logoutSuperAdmin()" class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink">Mode Santri</button>`
+                ? `<button data-action="logout-super-admin" class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink">Mode Santri</button>`
                 : state.currentUser?.canAdmin
-                  ? `<button onclick="openAdminModal()" class="px-2.5 py-1 rounded-full bg-emeraldDeep text-white text-[10px] font-semibold">Super Admin</button>`
+                  ? `<button data-action="open-admin-modal" class="px-2.5 py-1 rounded-full bg-emeraldDeep text-white text-[10px] font-semibold">Super Admin</button>`
                   : ''
             }
-            <button onclick="logoutAccount()" class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-[#B91C1C]">Keluar</button>
+            <button data-action="logout-account" class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-[#B91C1C]">Keluar</button>
           </div>
         </div>
         <div class="pt-2 border-t border-hairline/70 flex items-center justify-between gap-2">
@@ -131,14 +136,14 @@ export function renderProgress(): string {
   }"></i>
             <span>${escapeHtml(syncLabel)}</span>
           </span>
-          <button onclick="syncNow()" ${state.syncStatus === 'syncing' ? 'disabled' : ''} class="shrink-0 px-2.5 py-0.5 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink hover:border-emeraldDeep">
+          <button data-action="sync-now" ${state.syncStatus === 'syncing' ? 'disabled' : ''} class="shrink-0 px-2.5 py-0.5 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink hover:border-emeraldDeep">
             ${state.syncStatus === 'syncing' ? 'Menyimpan...' : 'Sinkronkan'}
           </button>
         </div>
         ${
           state.isSuperAdmin
             ? `
-          <button onclick="copyAccessConfig()" class="w-full py-1.5 px-3 rounded-xl bg-goldSoft border border-goldMuted/30 text-[11px] font-semibold text-ink">
+          <button data-action="copy-access-config" class="w-full py-1.5 px-3 rounded-xl bg-goldSoft border border-goldMuted/30 text-[11px] font-semibold text-ink">
             ${state.copiedAccessConfig ? 'Konfigurasi Kunci Tersalin (JSON)!' : 'Salin Konfigurasi Kunci (access_config.json)'}
           </button>
         `
@@ -155,7 +160,7 @@ export function renderProgress(): string {
               <i data-lucide="users" class="w-3.5 h-3.5 text-goldMuted"></i>
               Kelola &amp; Reset Sandi Pelajar
             </h3>
-            <button onclick="refreshAdminUsers()" ${state.adminUsersLoading ? 'disabled' : ''} class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink hover:border-emeraldDeep">
+            <button data-action="refresh-admin-users" ${state.adminUsersLoading ? 'disabled' : ''} class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink hover:border-emeraldDeep">
               ${state.adminUsersLoading ? 'Memuat...' : 'Muat Ulang'}
             </button>
           </div>
@@ -172,9 +177,9 @@ export function renderProgress(): string {
                 : `
               <input
                 data-search-id="adminUserSearch"
+                data-input-action="admin-user-search"
                 type="text"
                 value="${escapeHtml(state.adminUserSearch)}"
-                oninput="setAdminUserSearch(this.value)"
                 placeholder="Cari nama, username, atau halaqah..."
                 class="w-full px-3 py-2 rounded-xl bg-ivory border border-hairline text-xs text-ink outline-none focus:border-emeraldDeep"
               />
@@ -195,7 +200,7 @@ export function renderProgress(): string {
                         <p class="text-xs font-semibold text-ink truncate">${escapeHtml(u.name)}</p>
                         <p class="text-[10px] text-inkLight truncate">@${escapeHtml(u.username)} • ${escapeHtml(u.classCode)}</p>
                       </div>
-                      <button onclick="openResetPasswordModal(${u.id})" class="shrink-0 px-2.5 py-1 rounded-lg bg-goldSoft border border-goldMuted/30 text-[10px] font-semibold text-ink hover:border-goldMuted flex items-center gap-1">
+                      <button data-action="open-reset-password-modal" data-user-id="${safeInt(u.id)}" class="shrink-0 px-2.5 py-1 rounded-lg bg-goldSoft border border-goldMuted/30 text-[10px] font-semibold text-ink hover:border-goldMuted flex items-center gap-1">
                         <i data-lucide="key-round" class="w-3 h-3 text-goldMuted"></i>
                         Reset Sandi
                       </button>
@@ -216,13 +221,13 @@ export function renderProgress(): string {
       <div class="grid grid-cols-2 gap-2.5">
         <div class="bg-paper border border-hairline rounded-2xl p-3.5">
           <p class="text-[10px] uppercase tracking-wider font-semibold text-inkLight">Total Unit Selesai</p>
-          <p class="text-xl font-bold text-emeraldDeep mt-1">${g.completed}<span class="text-xs font-normal text-inkLight"> / ${g.totalUnits}</span></p>
+          <p class="text-xl font-bold text-emeraldDeep mt-1">${safeInt(g.completed)}<span class="text-xs font-normal text-inkLight"> / ${safeInt(g.totalUnits)}</span></p>
           <p class="text-[11px] text-inkMuted mt-0.5">${readPct}% selesai</p>
         </div>
         <div class="bg-paper border border-hairline rounded-2xl p-3.5">
           <p class="text-[10px] uppercase tracking-wider font-semibold text-inkLight">Nilai Latihan Arab</p>
-          <p class="text-xl font-bold text-goldMuted mt-1">Nilai ${myScore.score}<span class="text-xs font-normal text-inkLight"> / 100</span></p>
-          <p class="text-[11px] text-inkMuted mt-0.5">${g.correct}/${g.answered || g.totalEx} benar • Akurasi ${acc}%</p>
+          <p class="text-xl font-bold text-goldMuted mt-1">Nilai ${safeInt(myScore.score)}<span class="text-xs font-normal text-inkLight"> / 100</span></p>
+          <p class="text-[11px] text-inkMuted mt-0.5">${safeInt(g.correct)}/${safeInt(g.answered || g.totalEx)} benar • Akurasi ${acc}%</p>
         </div>
       </div>
 
@@ -237,12 +242,12 @@ export function renderProgress(): string {
             <i data-lucide="trophy" class="w-3.5 h-3.5 text-goldMuted"></i>
             Papan Nilai Peserta
           </h3>
-          <button onclick="refreshLeaderboard()" ${state.leaderboardLoading ? 'disabled' : ''} class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink hover:border-emeraldDeep">
+          <button data-action="refresh-leaderboard" ${state.leaderboardLoading ? 'disabled' : ''} class="px-2.5 py-1 rounded-full bg-ivory border border-hairline text-[10px] font-semibold text-ink hover:border-emeraldDeep">
             ${state.leaderboardLoading ? 'Memuat...' : 'Segarkan'}
           </button>
         </div>
         <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
-          <button onclick="setLeaderboardFilter('all')" class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${
+          <button data-action="set-leaderboard-filter" data-book-id="all" class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${
             lbFilter === 'all'
               ? 'bg-emeraldDeep text-white border-emeraldDeep'
               : 'bg-ivory text-inkMuted border-hairline'
@@ -250,7 +255,7 @@ export function renderProgress(): string {
           ${(catalog?.books || [])
             .map(
               (b) => `
-            <button onclick="setLeaderboardFilter('${b.book_id}')" class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${
+            <button data-action="set-leaderboard-filter" data-book-id="${escapeHtml(b.book_id)}" class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${
               lbFilter === b.book_id
                 ? 'bg-emeraldDeep text-white border-emeraldDeep'
                 : 'bg-ivory text-inkMuted border-hairline'
@@ -271,9 +276,9 @@ export function renderProgress(): string {
               : `
             <div class="divide-y divide-hairline">
               ${lbRows
-                .map(({ entry, correct, answered, score, completedUnits }, idx) => {
-                  const isMe = entry.username === state.currentUser?.username;
-                  const isExpanded = state.expandedLeaderboardUser === entry.username;
+                .map(({ entry, participantKey, correct, answered, score, completedUnits }, idx) => {
+                  const isMe = Boolean(entry.isMe || (entry.username && entry.username === state.currentUser?.username));
+                  const isExpanded = state.expandedLeaderboardUser === participantKey;
                   const rank = idx + 1;
                   const rankBadgeCls =
                     rank === 1
@@ -285,11 +290,11 @@ export function renderProgress(): string {
                           : 'bg-ivory text-inkLight border-hairline';
                   const detailBooks = Object.entries(entry.books || {}).filter(
                     ([bId, bs]) =>
-                      (lbFilter === 'all' || bId === lbFilter) && (bs.answered > 0 || bs.completedUnits > 0)
+                      (lbFilter === 'all' || bId === lbFilter) && (safeInt(bs.answered) > 0 || safeInt(bs.completedUnits) > 0)
                   );
                   return `
                     <div class="py-2.5 first:pt-0 last:pb-0">
-                      <button onclick="toggleLeaderboardExpand('${escapeHtml(entry.username)}')" class="w-full text-left flex items-center justify-between gap-2.5">
+                      <button data-action="toggle-leaderboard-expand" data-participant-key="${escapeHtml(participantKey)}" class="w-full text-left flex items-center justify-between gap-2.5">
                         <div class="flex items-center gap-2.5 min-w-0">
                           <span class="w-7 h-7 rounded-full border flex items-center justify-center text-[11px] font-bold shrink-0 ${rankBadgeCls}">#${rank}</span>
                           <div class="min-w-0">
@@ -319,13 +324,13 @@ export function renderProgress(): string {
                               : detailBooks
                                   .map(([, bs]) => {
                                     const unitList = Object.values(bs.units || {}).sort(
-                                      (a, b) => a.unitNumber - b.unitNumber
+                                      (a, b) => safeInt(a.unitNumber) - safeInt(b.unitNumber)
                                     );
                                     return `
                                       <div class="space-y-1">
                                         <div class="flex items-center justify-between text-[11px]">
                                           <span class="font-semibold text-ink truncate pr-2">${escapeHtml(bs.bookTitle)}</span>
-                                          <span class="font-bold text-emeraldDeep shrink-0">Nilai ${bs.score} (${bs.correct}/${bs.answered})</span>
+                                          <span class="font-bold text-emeraldDeep shrink-0">Nilai ${safeInt(bs.score)} (${safeInt(bs.correct)}/${safeInt(bs.answered)})</span>
                                         </div>
                                         ${
                                           unitList.length > 0
@@ -334,12 +339,12 @@ export function renderProgress(): string {
                                             ${unitList
                                               .map(
                                                 (u) =>
-                                                  `<span class="px-1.5 py-0.5 rounded bg-paper border border-hairline text-[10px] text-inkMuted">Unit ${u.unitNumber}: <strong>${u.score}</strong> (${u.correct}/${u.answered})</span>`
+                                                  `<span class="px-1.5 py-0.5 rounded bg-paper border border-hairline text-[10px] text-inkMuted">Unit ${safeInt(u.unitNumber)}: <strong>${safeInt(u.score)}</strong> (${safeInt(u.correct)}/${safeInt(u.answered)})</span>`
                                               )
                                               .join('')}
                                           </div>
                                         `
-                                            : `<p class="text-[10px] text-inkLight">${bs.completedUnits} unit selesai</p>`
+                                            : `<p class="text-[10px] text-inkLight">${safeInt(bs.completedUnits)} unit selesai</p>`
                                         }
                                       </div>
                                     `;
@@ -362,7 +367,7 @@ export function renderProgress(): string {
       <div class="bg-paper border border-hairline rounded-2xl p-4 space-y-3">
         <h3 class="text-xs font-bold uppercase tracking-wider text-inkLight flex items-center gap-1.5">
           <i data-lucide="bookmark" class="w-3.5 h-3.5 text-goldMuted"></i>
-          <span>Tanda Baca Tersimpan (${Object.keys(state.bookmarks).length})</span>
+          <span>Tanda Baca Tersimpan (${safeInt(Object.keys(state.bookmarks).length)})</span>
         </h3>
         ${
           Object.keys(state.bookmarks).length === 0
@@ -374,12 +379,12 @@ export function renderProgress(): string {
                 ([bk, it]) => `
               <div class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2">
                 <div class="min-w-0">
-                  <p class="text-xs font-semibold text-ink truncate">${escapeHtml(it.category)} • Unit ${it.unitNumber} (hlm. ${it.bookPage})</p>
+                  <p class="text-xs font-semibold text-ink truncate">${escapeHtml(it.category)} • Unit ${safeInt(it.unitNumber)} (hlm. ${safeInt(it.bookPage)})</p>
                   <p class="text-[11px] text-inkMuted truncate">${escapeHtml(it.unitTitle)}</p>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                  <button onclick="openBookmark('${it.bookId}', '${it.unitId}', ${it.pageIdx})" class="text-[11px] font-semibold text-emeraldDeep hover:underline">Lanjut →</button>
-                  <button onclick="removeBookmark('${bk}')" class="text-[10px] text-inkLight hover:text-[#B91C1C]">Hapus</button>
+                  <button data-action="open-bookmark" data-book-id="${escapeHtml(it.bookId)}" data-unit-id="${escapeHtml(it.unitId)}" data-page-idx="${safeInt(it.pageIdx)}" class="text-[11px] font-semibold text-emeraldDeep hover:underline">Lanjut →</button>
+                  <button data-action="remove-bookmark" data-key="${escapeHtml(bk)}" class="text-[10px] text-inkLight hover:text-[#B91C1C]">Hapus</button>
                 </div>
               </div>
             `
@@ -394,12 +399,12 @@ export function renderProgress(): string {
         <div class="flex items-center justify-between gap-2">
           <h3 class="text-xs font-bold uppercase tracking-wider text-inkLight flex items-center gap-1.5">
             <i data-lucide="flag" class="w-3.5 h-3.5 text-[#B91C1C]"></i>
-            <span>Soal Ditandai (${Object.keys(state.flaggedQuestions).length})</span>
+            <span>Soal Ditandai (${safeInt(Object.keys(state.flaggedQuestions).length)})</span>
           </h3>
           ${
             Object.keys(state.flaggedQuestions).length > 0
               ? `
-            <button onclick="copyFlaggedReport()" class="px-2.5 py-1 rounded-full bg-emeraldSoft text-emeraldDeep text-[10px] font-semibold">
+            <button data-action="copy-flagged-report" class="px-2.5 py-1 rounded-full bg-emeraldSoft text-emeraldDeep text-[10px] font-semibold">
               ${state.copiedReport ? 'Tersalin!' : 'Salin Laporan'}
             </button>
           `
@@ -419,14 +424,14 @@ export function renderProgress(): string {
                   <div class="py-2.5 first:pt-0 last:pb-0 space-y-1">
                     <div class="flex items-center justify-between gap-2 text-[11px]">
                       <span class="font-semibold text-ink truncate">${escapeHtml(bm ? bm.category : '')} • ${
-                  u ? 'Unit ' + u.unit_number : it.unitId
-                } • Soal #${it.exIdx + 1}</span>
-                      <button onclick="removeQuestionFlag('${fk}')" class="text-[10px] text-inkLight hover:text-[#B91C1C]">Hapus</button>
+                  u ? 'Unit ' + safeInt(u.unit_number) : escapeHtml(it.unitId)
+                } • Soal #${safeInt(it.exIdx) + 1}</span>
+                      <button data-action="remove-question-flag" data-key="${escapeHtml(fk)}" class="text-[10px] text-inkLight hover:text-[#B91C1C]">Hapus</button>
                     </div>
                     <p class="text-xs text-[#B91C1C] font-medium">${escapeHtml(it.reason)}${
                   it.note ? ' — ' + escapeHtml(it.note) : ''
                 }</p>
-                    <button onclick="jumpToFlaggedQuestion('${it.bookId}', '${it.unitId}')" class="text-[11px] font-semibold text-emeraldDeep hover:underline">Buka Soal →</button>
+                    <button data-action="jump-to-flagged-question" data-book-id="${escapeHtml(it.bookId)}" data-unit-id="${escapeHtml(it.unitId)}" class="text-[11px] font-semibold text-emeraldDeep hover:underline">Buka Soal →</button>
                   </div>
                 `;
               })
@@ -447,7 +452,7 @@ export function renderProgress(): string {
               <p class="text-[10px] text-inkLight">Versi terpasang: <strong>v${escapeHtml(state.appVersion)}</strong> • Katalog library.json</p>
             </div>
           </div>
-          <button onclick="toggleAutoUpdate()" class="w-10 h-5 rounded-full transition-colors p-0.5 ${
+          <button data-action="toggle-auto-update" class="w-10 h-5 rounded-full transition-colors p-0.5 ${
             state.autoUpdateEnabled ? 'bg-emeraldDeep' : 'bg-hairline'
           }" title="Aktifkan/nonaktifkan Auto-Update">
             <span class="block w-4 h-4 rounded-full bg-white transition-transform ${
@@ -462,10 +467,10 @@ export function renderProgress(): string {
           <div class="space-y-1.5">
             <div class="flex items-center justify-between text-[11px] text-inkMuted">
               <span>Mengunduh &amp; memasang pembaruan v${escapeHtml(remoteVer)}...</span>
-              <span class="font-semibold text-emeraldDeep">${state.updateProgress}%</span>
+              <span class="font-semibold text-emeraldDeep">${updatePct}%</span>
             </div>
             <div class="w-full h-1.5 bg-ivory rounded-full overflow-hidden border border-hairline">
-              <div class="h-full bg-emeraldDeep rounded-full transition-all" style="width: ${state.updateProgress}%"></div>
+              <div class="h-full bg-emeraldDeep rounded-full transition-all" style="width: ${updatePct}%"></div>
             </div>
           </div>
         `
@@ -477,7 +482,7 @@ export function renderProgress(): string {
               state.updateMessage ||
                 'Pembaruan mencakup sinkronisasi otomatis katalog kitab, perbaikan cache offline, dan peningkatan kinerja pembaca.'
             )}</p>
-            <button onclick="runAppUpdate()" class="w-full py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Perbarui Sekarang ke v${escapeHtml(remoteVer)}</button>
+            <button data-action="run-app-update" class="w-full py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Perbarui Sekarang ke v${escapeHtml(remoteVer)}</button>
           </div>
         `
               : `
@@ -495,7 +500,7 @@ export function renderProgress(): string {
                         : 'Pembaruan otomatis dimatikan.'
               }
             </span>
-            <button onclick="checkAppUpdate(false)" ${state.updateStatus === 'checking' ? 'disabled' : ''} class="shrink-0 px-3 py-1.5 rounded-xl bg-ivory border border-hairline text-[11px] font-semibold text-ink hover:border-emeraldDeep">
+            <button data-action="check-app-update" ${state.updateStatus === 'checking' ? 'disabled' : ''} class="shrink-0 px-3 py-1.5 rounded-xl bg-ivory border border-hairline text-[11px] font-semibold text-ink hover:border-emeraldDeep">
               ${state.updateStatus === 'checking' ? 'Mengecek...' : 'Cek Update'}
             </button>
           </div>
@@ -506,12 +511,12 @@ export function renderProgress(): string {
       <div class="bg-paper border border-hairline rounded-2xl p-4">
         ${
           !state.confirmReset
-            ? `<button onclick="setConfirmReset(true)" class="w-full py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted hover:text-[#B91C1C]">Reset Semua Progres Belajar</button>`
+            ? `<button data-action="set-confirm-reset" data-confirm="true" class="w-full py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted hover:text-[#B91C1C]">Reset Semua Progres Belajar</button>`
             : `
           <p class="text-xs text-ink font-medium mb-2.5 text-center">Hapus semua progres bacaan dan skor latihan seluruh kitab?</p>
           <div class="flex gap-2">
-            <button onclick="setConfirmReset(false)" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-ink">Batal</button>
-            <button onclick="resetAllProgress()" class="flex-1 py-2 rounded-xl bg-[#B91C1C] text-white text-xs font-semibold">Ya, Reset</button>
+            <button data-action="set-confirm-reset" data-confirm="false" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-ink">Batal</button>
+            <button data-action="reset-all-progress" class="flex-1 py-2 rounded-xl bg-[#B91C1C] text-white text-xs font-semibold">Ya, Reset</button>
           </div>
         `
         }

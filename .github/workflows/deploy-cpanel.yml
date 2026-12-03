@@ -1,0 +1,211 @@
+name: Deploy Backend API to cPanel
+
+on:
+  workflow_dispatch:
+    inputs:
+      overwrite_config:
+        description: "Timpa config.php di server? Centang HANYA jika pakai SQLite default tanpa kustomisasi MySQL."
+        required: false
+        default: false
+        type: boolean
+      delete_schema_sql:
+        description: "Hapus schema.sql di server cPanel jika ada (direkomendasikan)."
+        required: false
+        default: true
+        type: boolean
+      verify_tls:
+        description: "Verifikasi sertifikat TLS FTPS (matikan hanya jika cPanel memakai sertifikat bersama provider)."
+        required: false
+        default: true
+        type: boolean
+      allow_plain_ftp:
+        description: "Izinkan FTP tanpa enkripsi TLS hanya jika server tidak mendukung FTPS."
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches: [main]
+    paths:
+      - "backend-api/mudzakaroh-api/**"
+      - ".github/workflows/deploy-cpanel.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-api:
+    name: Deploy mudzakaroh-api ke cPanel
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.ENABLE_CPANEL_AUTO_DEPLOY == 'true' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Validasi secrets & upload aman ke cPanel
+        env:
+          CPANEL_FTP_HOST: ${{ secrets.CPANEL_FTP_HOST }}
+          CPANEL_FTP_USER: ${{ secrets.CPANEL_FTP_USER }}
+          CPANEL_FTP_PASS: ${{ secrets.CPANEL_FTP_PASS }}
+          CPANEL_API_DIR: ${{ secrets.CPANEL_API_DIR }}
+          OVERWRITE_CONFIG: ${{ github.event.inputs.overwrite_config || 'false' }}
+          DELETE_SCHEMA_SQL: ${{ github.event.inputs.delete_schema_sql || 'true' }}
+          VERIFY_TLS: ${{ github.event.inputs.verify_tls || 'true' }}
+          ALLOW_PLAIN_FTP: ${{ github.event.inputs.allow_plain_ftp || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          import subprocess
+          from pathlib import Path
+
+          host = os.environ.get("CPANEL_FTP_HOST", "").strip()
+          user = os.environ.get("CPANEL_FTP_USER", "").strip()
+          passwd = os.environ.get("CPANEL_FTP_PASS", "")
+          raw_dir = os.environ.get("CPANEL_API_DIR", "").strip()
+          overwrite_config = os.environ.get("OVERWRITE_CONFIG", "false").lower() == "true"
+          delete_schema_sql = os.environ.get("DELETE_SCHEMA_SQL", "true").lower() == "true"
+          verify_tls = os.environ.get("VERIFY_TLS", "true").lower() == "true"
+          allow_plain_ftp = os.environ.get("ALLOW_PLAIN_FTP", "false").lower() == "true"
+
+          missing = [
+              name for name, val in [
+                  ("CPANEL_FTP_HOST", host),
+                  ("CPANEL_FTP_USER", user),
+                  ("CPANEL_FTP_PASS", passwd),
+              ] if not val
+          ]
+          if missing:
+              print(f"::error::Secrets belum diisi di GitHub Settings -> Secrets -> Actions: {', '.join(missing)}")
+              sys.exit(1)
+
+          if "://" in host:
+              host = host.split("://", 1)[1]
+          host = host.rstrip("/")
+
+          # Default aman jika memakai akun FTP utama cPanel: /public_html/mudzakaroh-api
+          target_dir = raw_dir or "/public_html/mudzakaroh-api"
+          if not target_dir.startswith("/"):
+              target_dir = "/" + target_dir
+          target_dir = target_dir.rstrip("/") or "/"
+
+          def curl_escape(value: str) -> str:
+              return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "").replace("\r", "")
+
+          def make_curl_base_cfg() -> list[str]:
+              lines = [
+                  f'user = "{curl_escape(user)}:{curl_escape(passwd)}"',
+                  "silent",
+                  "show-error",
+                  "fail",
+              ]
+              if not allow_plain_ftp:
+                  lines.append("ssl-reqd")
+              else:
+                  lines.append("ssl")
+              if not verify_tls:
+                  lines.append("insecure")
+              return lines
+
+          def build_url(rel_path: str = "") -> str:
+              base = f"ftp://{host}"
+              if target_dir == "/":
+                  dir_part = "/"
+              else:
+                  dir_part = target_dir + "/"
+              return base + dir_part + rel_path.lstrip("/")
+
+          def run_curl(extra_lines: list[str], allow_fail: bool = False) -> subprocess.CompletedProcess:
+              cfg = "\n".join(make_curl_base_cfg() + extra_lines) + "\n"
+              proc = subprocess.run(
+                  ["curl", "--config", "-"],
+                  input=cfg,
+                  text=True,
+                  capture_output=True,
+              )
+              if proc.returncode != 0 and not allow_fail:
+                  print(f"::error::curl gagal (exit {proc.returncode}): {proc.stderr.strip()}")
+                  sys.exit(proc.returncode)
+              return proc
+
+          # Pre-flight: inspeksi folder target agar tidak pernah menimpa website utama (Ma'had Al-Bayan)
+          list_proc = run_curl([
+              "list-only",
+              f'url = "{curl_escape(build_url(""))}"',
+          ], allow_fail=True)
+
+          # curl exit codes: 0=OK, 9/19/78 = direktori target belum ada (akan dibuat saat upload)
+          if list_proc.returncode not in (0, 9, 19, 78):
+              print(f"::error::Koneksi/autentikasi FTP ke {host} gagal (curl exit {list_proc.returncode}): {list_proc.stderr.strip()}")
+              sys.exit(list_proc.returncode)
+
+          entries: set[str] = set()
+          dir_exists = (list_proc.returncode == 0)
+          if dir_exists:
+              entries = {line.strip() for line in list_proc.stdout.splitlines() if line.strip()}
+              entries -= {".", "..", ".ftpquota"}
+
+          unrelated_markers = {
+              "wp-config.php", "wp-content", "wp-includes",
+              "artisan", "composer.json", "public_html", "mail", "etc"
+          }
+          if entries & unrelated_markers:
+              print("::error::Folder target tampak berisi root akun / aplikasi web lain (ditemukan: " + ", ".join(sorted(entries & unrelated_markers)) + "). Upload dibatalkan demi keamanan! Periksa secret CPANEL_API_DIR.")
+              sys.exit(1)
+
+          is_mudzakaroh_dir = ("db.php" in entries) or ("storage" in entries)
+          ends_with_api = target_dir.endswith("/mudzakaroh-api") or target_dir == "/mudzakaroh-api"
+          if not ends_with_api and entries and not is_mudzakaroh_dir:
+              print("::error::CPANEL_API_DIR tidak berakhiran 'mudzakaroh-api' dan folder target tidak kosong maupun berisi file mudzakaroh-api (isi: " + ", ".join(sorted(entries)) + "). Upload dibatalkan agar tidak menimpa web lain!")
+              sys.exit(1)
+
+          local_root = Path("backend-api/mudzakaroh-api")
+          files_to_upload = [
+              ("index.php", "index.php"),
+              ("db.php", "db.php"),
+              (".htaccess", ".htaccess"),
+              ("storage/.htaccess", "storage/.htaccess"),
+          ]
+          if overwrite_config:
+              files_to_upload.append(("config.php", "config.php"))
+          elif "config.php" not in entries:
+              print("::warning::config.php belum ditemukan di server namun overwrite_config=false. Jika ini instalasi pertama, jalankan ulang dengan overwrite_config=true (atau edit config.php di cPanel).")
+          else:
+              print("Mempertahankan config.php yang sudah ada di server (overwrite_config=false).")
+
+          for local_rel, remote_rel in files_to_upload:
+              local_file = local_root / local_rel
+              if not local_file.is_file():
+                  print(f"::error::File lokal tidak ditemukan: {local_file}")
+                  sys.exit(1)
+              print(f"Mengunggah {local_rel} -> {target_dir}/{remote_rel}")
+              run_curl([
+                  "ftp-create-dirs",
+                  f'upload-file = "{curl_escape(str(local_file))}"',
+                  f'url = "{curl_escape(build_url(remote_rel))}"',
+              ])
+
+          if delete_schema_sql and "schema.sql" in entries:
+              print("Menghapus schema.sql lama di server...")
+              rel_dir = target_dir.lstrip("/")
+              dele_target = f"{rel_dir}/schema.sql" if rel_dir else "schema.sql"
+              run_curl([
+                  f'quote = "{curl_escape("DELE " + dele_target)}"',
+                  f'url = "{curl_escape(build_url(""))}"',
+              ], allow_fail=True)
+
+          print("Upload file backend selesai dengan aman (storage/mudzakaroh.sqlite tidak disentuh).")
+          PY
+
+      - name: Verifikasi endpoint API pasca-deploy
+        run: |
+          echo "Memeriksa https://elmumtaz.web-id.id/mudzakaroh-api/index.php?action=health ..."
+          RESP=$(curl -fsS -m 15 "https://elmumtaz.web-id.id/mudzakaroh-api/index.php?action=health")
+          echo "$RESP" | jq .
+          echo "$RESP" | jq -e '.ok == true and (.driver | not)' > /dev/null
+          STATUS_DB=$(curl -sS -o /dev/null -w "%{http_code}" -m 15 "https://elmumtaz.web-id.id/mudzakaroh-api/storage/mudzakaroh.sqlite" || true)
+          echo "HTTP status akses langsung storage/mudzakaroh.sqlite: $STATUS_DB"
+          if [ "$STATUS_DB" = "200" ]; then
+            echo "::error::PERINGATAN: storage/mudzakaroh.sqlite dapat diakses HTTP 200!"
+            exit 1
+          fi

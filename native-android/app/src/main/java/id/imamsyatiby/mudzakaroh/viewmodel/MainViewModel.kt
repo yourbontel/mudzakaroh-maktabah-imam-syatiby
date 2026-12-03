@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import id.imamsyatiby.mudzakaroh.BuildConfig
 import id.imamsyatiby.mudzakaroh.data.ApiException
 import id.imamsyatiby.mudzakaroh.data.BookRepository
+import id.imamsyatiby.mudzakaroh.data.SecureTokenStorage
 import id.imamsyatiby.mudzakaroh.data.SyncRepository
 import id.imamsyatiby.mudzakaroh.model.*
 import id.imamsyatiby.mudzakaroh.util.ArabicFormatter
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,7 +55,6 @@ data class MainUiState(
     val loginError: String = "",
     val showAdminModal: Boolean = false,
     val adminPinError: String = "",
-    val localAdminPin: String = "1443",
     val showChangeAdminPinDialog: Boolean = false,
     val changePinLoading: Boolean = false,
     val changePinError: String = "",
@@ -77,7 +78,6 @@ data class MainUiState(
     val bookmarks: Map<String, BookmarkItem> = emptyMap(),
     val flaggedQuestions: Map<String, FlaggedQuestionItem> = emptyMap(),
     val accessConfig: AccessConfig = AccessConfig(),
-    val registeredStudents: List<LocalStudentCredential> = emptyList(),
     val leaderboard: List<LeaderboardEntry> = emptyList(),
     val leaderboardLoading: Boolean = false,
     val leaderboardError: String = "",
@@ -104,6 +104,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val bookRepo = BookRepository(application)
     private val syncRepo = SyncRepository()
     private val prefs = application.getSharedPreferences("mudzakaroh_native_state_v1", Context.MODE_PRIVATE)
+    private val tokenStorage = SecureTokenStorage(application)
 
     private val _uiState = MutableStateFlow(loadInitialState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -794,44 +795,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val res = syncRepo.login(uname, pass)
                 val shouldPush = applyCloudAuthSuccess(res)
                 if (shouldPush) syncProgressNow(forcePull = false)
-                return@launch
             } catch (e: ApiException) {
-                if (e.statusCode in listOf(400, 401)) {
-                    _uiState.update { it.copy(authLoading = false, loginError = e.message) }
-                    return@launch
-                }
+                _uiState.update { it.copy(authLoading = false, loginError = e.message) }
             } catch (_: Exception) {
-                // Offline fallback
-            }
-
-            val st = _uiState.value
-            val found = st.registeredStudents.find { it.username.equals(uname, ignoreCase = true) && it.password == pass }
-            if (found == null) {
                 _uiState.update {
                     it.copy(
                         authLoading = false,
-                        loginError = "Username atau kata sandi salah. Silakan periksa kembali atau daftar akun pelajar baru."
+                        loginError = "Login wajib online. Periksa koneksi internet Anda ke server."
                     )
                 }
-                return@launch
             }
-
-            val sameUser = st.lastSyncedUsername.isBlank() || st.lastSyncedUsername == found.username
-            _uiState.update { cur ->
-                cur.copy(
-                    authLoading = false,
-                    authToken = "",
-                    currentUser = UserAccount(found.username, found.name, found.classCode, isAdmin = false),
-                    lastSyncedUsername = found.username,
-                    completedUnits = if (sameUser) cur.completedUnits else emptySet(),
-                    quizAnswers = if (sameUser) cur.quizAnswers else emptyMap(),
-                    bookmarks = if (sameUser) cur.bookmarks else emptyMap(),
-                    flaggedQuestions = if (sameUser) cur.flaggedQuestions else emptyMap(),
-                    syncStatus = SyncStatus.OFFLINE,
-                    screen = AppScreen.LIBRARY
-                )
-            }
-            persistState()
         }
     }
 
@@ -846,8 +819,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(loginError = "Nama lengkap, username/email, dan kata sandi wajib diisi.") }
             return
         }
-        if (pass.length < 4) {
-            _uiState.update { it.copy(loginError = "Kata sandi minimal 4 karakter.") }
+        if (pass.length < 8 || pass.length > 128) {
+            _uiState.update { it.copy(loginError = "Kata sandi harus terdiri dari 8–128 karakter.") }
             return
         }
 
@@ -855,48 +828,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(authLoading = true, loginError = "") }
             try {
                 val res = syncRepo.register(name, uname, cls, pass)
-                _uiState.update { cur ->
-                    val nextCreds = if (cur.registeredStudents.any { it.username.equals(uname, true) }) {
-                        cur.registeredStudents
-                    } else {
-                        cur.registeredStudents + LocalStudentCredential(uname, pass, name, cls)
-                    }
-                    cur.copy(registeredStudents = nextCreds)
-                }
                 applyCloudAuthSuccess(res)
-                return@launch
             } catch (e: ApiException) {
-                if (e.statusCode in listOf(400, 409)) {
-                    _uiState.update { it.copy(authLoading = false, loginError = e.message) }
-                    return@launch
-                }
+                _uiState.update { it.copy(authLoading = false, loginError = e.message) }
             } catch (_: Exception) {
-                // Offline fallback
-            }
-
-            if (_uiState.value.registeredStudents.any { it.username.equals(uname, true) }) {
                 _uiState.update {
-                    it.copy(authLoading = false, loginError = "Username/email ini sudah terdaftar.")
+                    it.copy(
+                        authLoading = false,
+                        loginError = "Pendaftaran akun baru wajib online. Periksa koneksi internet Anda."
+                    )
                 }
-                return@launch
             }
-
-            _uiState.update { cur ->
-                cur.copy(
-                    authLoading = false,
-                    authToken = "",
-                    registeredStudents = cur.registeredStudents + LocalStudentCredential(uname, pass, name, cls),
-                    currentUser = UserAccount(uname, name, cls, isAdmin = false),
-                    lastSyncedUsername = uname,
-                    completedUnits = emptySet(),
-                    quizAnswers = emptyMap(),
-                    bookmarks = emptyMap(),
-                    flaggedQuestions = emptyMap(),
-                    syncStatus = SyncStatus.OFFLINE,
-                    screen = AppScreen.LIBRARY
-                )
-            }
-            persistState()
         }
     }
 
@@ -915,8 +857,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val pin = pinInput.trim()
         if (pin.isBlank()) {
             _uiState.update {
-                if (fromModal) it.copy(adminPinError = "Masukkan PIN Super Admin.")
-                else it.copy(loginError = "Masukkan PIN Super Admin.")
+                if (fromModal) it.copy(adminPinError = "Masukkan PIN / kata sandi Super Admin.")
+                else it.copy(loginError = "Masukkan PIN / kata sandi Super Admin.")
             }
             return
         }
@@ -925,50 +867,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(authLoading = true, adminPinError = "", loginError = "") }
             try {
                 val res = syncRepo.adminLogin(pin, _uiState.value.authToken.ifBlank { null })
-                _uiState.update { it.copy(localAdminPin = pin) }
                 applyCloudAuthSuccess(res, forceAdmin = true, closeModal = true)
                 if (_uiState.value.screen == AppScreen.PROGRESS) {
                     loadAdminUsers()
                 }
-                return@launch
             } catch (e: ApiException) {
-                if (e.statusCode == 401) {
-                    _uiState.update {
-                        it.copy(
-                            authLoading = false,
-                            adminPinError = if (fromModal) "PIN / kata sandi Super Admin salah." else "",
-                            loginError = if (!fromModal) "PIN / kata sandi Super Admin salah." else it.loginError
-                        )
-                    }
-                    return@launch
-                }
-            } catch (_: Exception) {
-                // Offline fallback
-            }
-
-            if (pin == _uiState.value.localAdminPin) {
-                _uiState.update { cur ->
-                    val user = cur.currentUser?.copy(isAdmin = true, canAdmin = true) ?: UserAccount(
-                        username = "azhar",
-                        name = "Azhar Hajid",
-                        classCode = "Maktabah Imam Syatiby",
-                        isAdmin = true,
-                        canAdmin = true
-                    )
-                    cur.copy(
-                        authLoading = false,
-                        currentUser = user,
-                        showAdminModal = false,
-                        screen = if (fromModal) cur.screen else AppScreen.LIBRARY
-                    )
-                }
-                persistState()
-            } else {
                 _uiState.update {
                     it.copy(
                         authLoading = false,
-                        adminPinError = if (fromModal) "PIN / kata sandi Super Admin salah." else "",
-                        loginError = if (!fromModal) "PIN / kata sandi Super Admin salah." else it.loginError
+                        adminPinError = if (fromModal) e.message else "",
+                        loginError = if (!fromModal) e.message else it.loginError
+                    )
+                }
+            } catch (_: Exception) {
+                val errMsg = "Verifikasi Super Admin wajib online. Periksa koneksi internet Anda."
+                _uiState.update {
+                    it.copy(
+                        authLoading = false,
+                        adminPinError = if (fromModal) errMsg else "",
+                        loginError = if (!fromModal) errMsg else it.loginError
                     )
                 }
             }
@@ -994,8 +911,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(changePinError = "Kata sandi lama dan baru wajib diisi.") }
             return
         }
-        if (newPin.length < 4) {
-            _uiState.update { it.copy(changePinError = "Kata sandi baru minimal 4 karakter.") }
+        if (newPin.length < 8 || newPin.length > 128) {
+            _uiState.update { it.copy(changePinError = "Kata sandi baru harus terdiri dari 8–128 karakter.") }
             return
         }
         if (newPin != confPin) {
@@ -1003,60 +920,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val token = st.authToken
+        if (token.isBlank()) {
+            _uiState.update { it.copy(changePinError = "Sesi server diperlukan untuk mengubah sandi Super Admin.") }
+            return
+        }
+
         viewModelScope.launch {
             _uiState.update { it.copy(changePinLoading = true, changePinError = "") }
-            val token = st.authToken
-            if (token.isNotBlank()) {
-                try {
-                    val msg = syncRepo.changeAdminPin(token, curPin, newPin)
-                    _uiState.update {
-                        it.copy(
-                            changePinLoading = false,
-                            showChangeAdminPinDialog = false,
-                            localAdminPin = newPin,
-                            changePinError = ""
-                        )
-                    }
-                    persistState()
-                    Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
-                    return@launch
-                } catch (e: ApiException) {
-                    _uiState.update { it.copy(changePinLoading = false, changePinError = e.message) }
-                    return@launch
-                } catch (_: Exception) {
-                    _uiState.update {
-                        it.copy(
-                            changePinLoading = false,
-                            changePinError = "Gagal terhubung ke server elmumtaz.web-id.id. Pastikan online agar sandi tersimpan ke database."
-                        )
-                    }
-                    return@launch
+            try {
+                val msg = syncRepo.changeAdminPin(token, curPin, newPin)
+                _uiState.update {
+                    it.copy(
+                        changePinLoading = false,
+                        showChangeAdminPinDialog = false,
+                        changePinError = ""
+                    )
+                }
+                persistState()
+                Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
+            } catch (e: ApiException) {
+                _uiState.update { it.copy(changePinLoading = false, changePinError = e.message) }
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        changePinLoading = false,
+                        changePinError = "Gagal terhubung ke server elmumtaz.web-id.id. Pastikan online agar sandi tersimpan ke database."
+                    )
                 }
             }
-
-            // Offline fallback only when no cloud session token exists
-            if (curPin != st.localAdminPin) {
-                _uiState.update { it.copy(changePinLoading = false, changePinError = "Kata sandi lama salah.") }
-                return@launch
-            }
-            _uiState.update {
-                it.copy(
-                    changePinLoading = false,
-                    showChangeAdminPinDialog = false,
-                    localAdminPin = newPin,
-                    changePinError = ""
-                )
-            }
-            persistState()
-            Toast.makeText(getApplication(), "Sandi Super Admin diperbarui secara lokal.", Toast.LENGTH_SHORT).show()
         }
     }
 
     fun logoutSuperAdmin() {
+        val prevToken = _uiState.value.authToken
         _uiState.update { cur ->
-            cur.copy(currentUser = cur.currentUser?.copy(isAdmin = false))
+            cur.copy(
+                currentUser = cur.currentUser?.copy(isAdmin = false),
+                adminUsers = emptyList(),
+                adminUsersError = ""
+            )
         }
         persistState()
+        if (prevToken.isNotBlank()) {
+            viewModelScope.launch {
+                try {
+                    val res = syncRepo.adminDemote(prevToken)
+                    if (res.token.isNotBlank()) {
+                        _uiState.update { cur ->
+                            cur.copy(
+                                authToken = res.token,
+                                currentUser = cur.currentUser?.copy(
+                                    isAdmin = false,
+                                    canAdmin = res.user.canAdmin
+                                )
+                            )
+                        }
+                        persistState()
+                    }
+                } catch (_: Exception) {
+                    // Ignore network/legacy failure while keeping local admin exited
+                }
+            }
+        }
     }
 
     fun logoutAccount() {
@@ -1064,6 +990,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (token.isNotBlank()) {
             viewModelScope.launch { syncRepo.logout(token) }
         }
+        tokenStorage.clearToken()
         _uiState.update {
             it.copy(
                 authToken = "",
@@ -1141,8 +1068,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             onDone(false, "Memerlukan sesi Super Admin yang tersinkron ke server.")
             return
         }
-        if (newPass.length < 4) {
-            onDone(false, "Kata sandi baru minimal 4 karakter.")
+        if (newPass.length < 8 || newPass.length > 128) {
+            onDone(false, "Kata sandi baru harus terdiri dari 8–128 karakter.")
             return
         }
         if (st.resetPasswordLoading) return
@@ -1483,12 +1410,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun installAppUpdate() {
         val remote = _uiState.value.remoteVersion ?: return
         val appCtx = getApplication<Application>()
-        val targetUrl = remote.apkUrl.ifBlank {
-            remote.releaseUrl.ifBlank {
-                "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases"
-            }
+        val fallbackUrl = "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases"
+        val candidate = remote.apkUrl.ifBlank { remote.releaseUrl.ifBlank { fallbackUrl } }
+        val safeUrl = try {
+            val u = URL(candidate)
+            val host = u.host.lowercase()
+            val allowed = u.protocol.equals("https", ignoreCase = true) && (
+                (host == "github.com" && u.path.startsWith("/yourbontel/mudzakaroh-maktabah-imam-syatiby/")) ||
+                    host == "objects.githubusercontent.com"
+                )
+            if (allowed) candidate else fallbackUrl
+        } catch (_: Exception) {
+            fallbackUrl
         }
-        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         appCtx.startActivity(browserIntent)
@@ -1498,7 +1433,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val st = _uiState.value
         if (st.currentUser == null || st.authToken.isBlank()) {
             _uiState.update {
-                it.copy(syncStatus = SyncStatus.OFFLINE, syncMessage = "Belum masuk sesi cloud (mode lokal).")
+                it.copy(syncStatus = SyncStatus.OFFLINE, syncMessage = "Belum masuk sesi cloud.")
             }
             return
         }
@@ -1530,9 +1465,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: ApiException) {
                 if (e.statusCode == 401) {
+                    tokenStorage.clearToken()
                     _uiState.update {
                         it.copy(
                             authToken = "",
+                            currentUser = it.currentUser?.copy(isAdmin = false),
                             syncStatus = SyncStatus.ERROR,
                             syncMessage = "Sesi cloud berakhir. Silakan keluar & masuk ulang."
                         )
@@ -1669,6 +1606,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun persistState() {
         val st = _uiState.value
+        tokenStorage.saveToken(st.authToken)
+
         val root = JSONObject().apply {
             put("currentBookId", st.currentBookId)
             put("currentUnitId", st.currentUnitId)
@@ -1680,11 +1619,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             put("showHarakat", st.showHarakat)
             put("translateAllQuiz", st.translateAllQuiz)
             put("autoUpdateEnabled", st.autoUpdateEnabled)
-            put("authToken", st.authToken)
             put("lastSyncedUsername", st.lastSyncedUsername)
             put("syncPending", st.syncPending)
             put("lastSyncAt", st.lastSyncAt)
-            put("localAdminPin", st.localAdminPin)
 
             st.currentUser?.let { u ->
                 put("currentUser", JSONObject().apply {
@@ -1741,35 +1678,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 put("lockedQuizzes", JSONArray(st.accessConfig.lockedQuizzes.toList()))
                 put("kajianMarkers", SyncRepository.kajianMarkersToJson(st.accessConfig.kajianMarkers))
             })
-
-            val stuArr = JSONArray()
-            st.registeredStudents.forEach { s ->
-                stuArr.put(JSONObject().apply {
-                    put("username", s.username)
-                    put("password", s.password)
-                    put("name", s.name)
-                    put("classCode", s.classCode)
-                })
-            }
-            put("registeredStudents", stuArr)
         }
         prefs.edit().putString("state_json", root.toString()).apply()
     }
 
     private fun loadInitialState(): MainUiState {
-        val raw = prefs.getString("state_json", null) ?: return MainUiState()
+        val raw = prefs.getString("state_json", null)
+        val encryptedToken = tokenStorage.loadToken()
+        if (raw == null) {
+            return MainUiState(authToken = encryptedToken)
+        }
         return try {
             val root = JSONObject(raw)
+            val legacyToken = root.optString("authToken", "")
+            val resolvedToken = encryptedToken.ifBlank {
+                if (legacyToken.isNotBlank()) {
+                    tokenStorage.saveToken(legacyToken)
+                }
+                legacyToken
+            }
+
             val userObj = root.optJSONObject("currentUser")
-            val user = userObj?.let {
-                val isAdmin = it.optBoolean("isAdmin", false)
-                UserAccount(
-                    username = it.optString("username", ""),
-                    name = it.optString("name", "Pelajar"),
-                    classCode = it.optString("classCode", "Pelajar"),
-                    isAdmin = isAdmin,
-                    canAdmin = it.optBoolean("canAdmin", isAdmin)
-                )
+            val user = if (resolvedToken.isNotBlank()) {
+                userObj?.let {
+                    val isAdmin = it.optBoolean("isAdmin", false)
+                    UserAccount(
+                        username = it.optString("username", ""),
+                        name = it.optString("name", "Pelajar"),
+                        classCode = it.optString("classCode", "Pelajar"),
+                        isAdmin = isAdmin,
+                        canAdmin = it.optBoolean("canAdmin", isAdmin)
+                    )
+                }
+            } else {
+                null
             }
 
             val compArr = root.optJSONArray("completedUnits") ?: JSONArray()
@@ -1827,19 +1769,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 kajianMarkers = SyncRepository.parseKajianMarkers(acObj.optJSONObject("kajianMarkers"))
             )
 
-            val stuArr = root.optJSONArray("registeredStudents")
-            val students = if (stuArr != null && stuArr.length() > 0) {
-                (0 until stuArr.length()).map { i ->
-                    val s = stuArr.getJSONObject(i)
-                    LocalStudentCredential(
-                        s.optString("username", ""),
-                        s.optString("password", ""),
-                        s.optString("name", ""),
-                        s.optString("classCode", "Pelajar")
-                    )
-                }.filterNot { it.username == "ahmad" && it.password == "1234" && it.name == "Ahmad Fauzi" }
-            } else {
-                emptyList()
+            // Hapus sisa field sensitif lama dari state_json bila ada
+            if (root.has("authToken") || root.has("localAdminPin") || root.has("registeredStudents")) {
+                root.remove("authToken")
+                root.remove("localAdminPin")
+                root.remove("registeredStudents")
+                prefs.edit().putString("state_json", root.toString()).apply()
             }
 
             MainUiState(
@@ -1853,21 +1788,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showHarakat = root.optBoolean("showHarakat", true),
                 translateAllQuiz = root.optBoolean("translateAllQuiz", false),
                 autoUpdateEnabled = root.optBoolean("autoUpdateEnabled", true),
-                authToken = root.optString("authToken", ""),
+                authToken = resolvedToken,
                 lastSyncedUsername = root.optString("lastSyncedUsername", ""),
                 syncPending = root.optBoolean("syncPending", false),
                 lastSyncAt = root.optString("lastSyncAt", ""),
-                localAdminPin = root.optString("localAdminPin", "1443"),
                 currentUser = user,
                 completedUnits = comp,
                 quizAnswers = qMap,
                 bookmarks = bmMap,
                 flaggedQuestions = flMap,
-                accessConfig = access,
-                registeredStudents = students
+                accessConfig = access
             )
         } catch (_: Exception) {
-            MainUiState()
+            MainUiState(authToken = encryptedToken)
         }
     }
 }

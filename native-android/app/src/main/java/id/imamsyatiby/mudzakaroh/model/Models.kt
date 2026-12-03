@@ -48,7 +48,8 @@ data class BookPackageMeta(
     val sizeKb: Int,
     val dataVersion: String = "",
     val url: String = "",
-    val downloadUrl: String = ""
+    val downloadUrl: String = "",
+    val sha256: String = ""
 )
 
 data class InstalledBookMeta(
@@ -208,13 +209,6 @@ data class BookKajianMarkers(
     val completed: KajianMarkerEntry? = null
 )
 
-data class LocalStudentCredential(
-    val username: String,
-    val password: String,
-    val name: String,
-    val classCode: String
-)
-
 data class AccessConfig(
     val updatedAt: String = "",
     val lockedBooks: Set<String> = emptySet(),
@@ -229,7 +223,8 @@ data class VersionManifest(
     val releasedAt: String = "",
     val apkUrl: String = "",
     val releaseUrl: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    val sha256: String = ""
 )
 
 data class ScoreUnitSummary(
@@ -262,7 +257,9 @@ data class ScoreSummaryPayload(
 )
 
 data class LeaderboardEntry(
-    val username: String,
+    val participantKey: String = "",
+    val isMe: Boolean = false,
+    val username: String = "",
     val name: String,
     val classCode: String,
     val totalCorrect: Int,

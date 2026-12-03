@@ -1,5 +1,6 @@
 import { state } from '../state/store';
 import type { ReaderTheme } from '../types/library';
+import { escapeHtml } from '../utils/formatters';
 
 export function themeSwitcherHtml(): string {
   const opts: { id: ReaderTheme; label: string }[] = [
@@ -12,9 +13,9 @@ export function themeSwitcherHtml(): string {
       ${opts
         .map(
           (o) =>
-            `<button onclick="setReaderTheme('${o.id}')" class="px-2 py-0.5 rounded-full font-semibold transition-colors ${
+            `<button data-action="set-reader-theme" data-theme="${escapeHtml(o.id)}" class="px-2 py-0.5 rounded-full font-semibold transition-colors ${
               state.readerTheme === o.id ? 'bg-emeraldDeep text-white' : 'text-inkMuted hover:text-ink'
-            }">${o.label}</button>`
+            }">${escapeHtml(o.label)}</button>`
         )
         .join('')}
     </div>
@@ -29,7 +30,7 @@ export function adminBadgeHtml(): string {
         <i data-lucide="shield-check" class="w-3.5 h-3.5 text-goldMuted"></i>
         <span>Super Admin • Pelajar</span>
       </span>
-      <button onclick="logoutSuperAdmin()" class="px-2 py-0.5 rounded-full bg-paper border border-hairline text-[10px] font-semibold text-ink">Keluar (Mode Santri)</button>
+      <button data-action="logout-super-admin" class="px-2 py-0.5 rounded-full bg-paper border border-hairline text-[10px] font-semibold text-ink">Keluar (Mode Santri)</button>
     </div>
   `;
 }

@@ -52,3 +52,11 @@ CREATE TABLE IF NOT EXISTS `mudzakaroh_settings` (
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`setting_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `mudzakaroh_rate_limits` (
+  `rate_key` VARCHAR(128) NOT NULL,
+  `attempts` INT UNSIGNED NOT NULL DEFAULT 0,
+  `first_attempt_at` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `blocked_until` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`rate_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

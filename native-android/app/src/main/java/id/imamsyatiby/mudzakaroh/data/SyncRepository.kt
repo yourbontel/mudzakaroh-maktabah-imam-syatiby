@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 class ApiException(val statusCode: Int, override val message: String) : Exception(message)
 
@@ -109,9 +110,14 @@ class SyncRepository {
         parseAuthResponse(res)
     }
 
+    suspend fun adminDemote(token: String): CloudAuthResult = withContext(Dispatchers.IO) {
+        val res = callJson("admin_demote", method = "POST", token = token, body = JSONObject())
+        parseAuthResponse(res, fallbackToken = token)
+    }
+
     suspend fun logout(token: String) = withContext(Dispatchers.IO) {
         try {
-            callJson("logout", method = "POST", token = token)
+            callJson("logout", method = "POST", token = token, body = JSONObject())
         } catch (_: Exception) {
             // Ignore offline logout error
         }
@@ -237,6 +243,8 @@ class SyncRepository {
         (0 until arr.length()).mapNotNull { i ->
             val obj = arr.optJSONObject(i) ?: return@mapNotNull null
             LeaderboardEntry(
+                participantKey = obj.optString("participantKey", ""),
+                isMe = obj.optBoolean("isMe", false),
                 username = obj.optString("username", ""),
                 name = obj.optString("name", "Peserta"),
                 classCode = obj.optString("classCode", "Pelajar"),
@@ -298,7 +306,8 @@ class SyncRepository {
                 releasedAt = obj.optString("released_at", ""),
                 apkUrl = obj.optString("apk_url", ""),
                 releaseUrl = obj.optString("release_url", ""),
-                notes = obj.optString("notes", "")
+                notes = obj.optString("notes", ""),
+                sha256 = obj.optString("sha256", "")
             )
         } catch (_: Exception) {
             null
@@ -313,8 +322,9 @@ class SyncRepository {
         token: String? = null,
         body: JSONObject? = null
     ): JSONObject {
+        val encodedAction = URLEncoder.encode(action, "UTF-8")
         val cacheBust = if (method == "GET") "&_ts=${System.currentTimeMillis()}" else ""
-        val url = URL("$API_BASE_URL?action=$action$cacheBust")
+        val url = URL("$API_BASE_URL?action=$encodedAction$cacheBust")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 9000
             readTimeout = 12000

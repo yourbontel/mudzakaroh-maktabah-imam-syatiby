@@ -489,14 +489,15 @@ fun ProgressScreen(
                         lbRows.forEachIndexed { idx, row ->
                             if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = p.border)
                             val rank = idx + 1
-                            val isMe = row.entry.username == state.currentUser?.username
-                            val isExpanded = expandedLbUser == row.entry.username
+                            val pKey = row.entry.participantKey.ifBlank { row.entry.username.ifBlank { "p_$idx" } }
+                            val isMe = row.entry.isMe || (row.entry.username.isNotBlank() && row.entry.username == state.currentUser?.username)
+                            val isExpanded = expandedLbUser == pKey
                             Column {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            expandedLbUser = if (isExpanded) null else row.entry.username
+                                            expandedLbUser = if (isExpanded) null else pKey
                                         },
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -855,7 +856,7 @@ fun ProgressScreen(
                     OutlinedTextField(
                         value = newPin,
                         onValueChange = { newPin = it },
-                        label = { Text("Sandi / PIN Baru (min. 4 karakter)", fontSize = 12.sp) },
+                        label = { Text("Sandi / PIN Baru (min. 8 karakter)", fontSize = 12.sp) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -913,7 +914,7 @@ fun ProgressScreen(
                     OutlinedTextField(
                         value = resetPassInput,
                         onValueChange = { resetPassInput = it },
-                        label = { Text("Kata Sandi Baru (min. 4 karakter)", fontSize = 12.sp) },
+                        label = { Text("Kata Sandi Baru (min. 8 karakter)", fontSize = 12.sp) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()

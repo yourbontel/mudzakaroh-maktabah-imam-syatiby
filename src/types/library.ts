@@ -5,6 +5,7 @@ export interface BookPackageMeta {
   drive_file_id?: string;
   download_url?: string;
   view_url?: string;
+  sha256?: string;
 }
 
 export interface BookCatalogStats {
@@ -132,13 +133,6 @@ export interface FlaggedQuestionItem {
   createdAt: string;
 }
 
-export interface StudentAccount {
-  username: string;
-  password: string;
-  name: string;
-  classCode: string;
-}
-
 export type KajianMarkerKind = 'planned' | 'completed';
 
 export interface KajianMarkerEntry {
@@ -182,6 +176,7 @@ export interface VersionManifest {
   bundle_url?: string;
   catalog_url?: string;
   notes?: string;
+  sha256?: string;
 }
 
 export interface ScoreUnitSummary {
@@ -214,7 +209,9 @@ export interface ScoreSummaryPayload {
 }
 
 export interface LeaderboardEntry {
-  username: string;
+  participantKey?: string;
+  isMe?: boolean;
+  username?: string;
   name: string;
   classCode: string;
   totalCorrect: number;

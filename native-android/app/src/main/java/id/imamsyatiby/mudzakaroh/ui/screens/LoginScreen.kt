@@ -121,9 +121,9 @@ fun LoginScreen(
 
             Text(
                 text = if (isStudentTab && isRegisterMode) {
-                    "Buat akun pelajar baru untuk menyimpan progres belajar Anda."
+                    "Buat akun pelajar baru untuk menyimpan progres belajar Anda (wajib online)."
                 } else {
-                    "Masuk untuk menyimpan progres bacaan & nilai latihan ke cloud."
+                    "Masuk untuk menyimpan progres bacaan & nilai latihan ke cloud (wajib online)."
                 },
                 fontSize = 12.sp,
                 color = p.textMuted,
@@ -240,7 +240,7 @@ fun LoginScreen(
                         OutlinedTextField(
                             value = regPass,
                             onValueChange = { regPass = it },
-                            label = { Text("Buat Kata Sandi (Min. 4 karakter)", fontSize = 12.sp) },
+                            label = { Text("Buat Kata Sandi (Min. 8 karakter)", fontSize = 12.sp) },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()

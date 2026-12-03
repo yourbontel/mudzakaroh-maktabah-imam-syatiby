@@ -1,12 +1,11 @@
-import { Capacitor } from '@capacitor/core';
-import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import type { VersionManifest } from '../types/library';
+import { isAllowedAssetUrl } from './libraryService';
 
 const DEFAULT_VERSION_URL = './version.json';
 
 export function getVersionManifestUrl(): string {
   const custom = import.meta.env.VITE_VERSION_URL as string | undefined;
-  if (custom && custom.trim() && (Capacitor.isNativePlatform() || import.meta.env.VITE_USE_REMOTE_ON_WEB === 'true')) {
+  if (custom && custom.trim() && import.meta.env.VITE_USE_REMOTE_ON_WEB === 'true' && isAllowedAssetUrl(custom)) {
     return custom.trim();
   }
   return DEFAULT_VERSION_URL;
@@ -25,15 +24,6 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-export async function notifyNativeUpdaterReady(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-  try {
-    await CapacitorUpdater.notifyAppReady();
-  } catch {
-    // Ignore when plugin not active
-  }
-}
-
 export async function fetchRemoteVersionManifest(): Promise<VersionManifest | null> {
   try {
     const url = getVersionManifestUrl();
@@ -48,26 +38,9 @@ export async function fetchRemoteVersionManifest(): Promise<VersionManifest | nu
 }
 
 export async function installOtaBundle(
-  manifest: VersionManifest,
+  _manifest: VersionManifest,
   onProgress?: (pct: number) => void
 ): Promise<boolean> {
-  onProgress?.(20);
-  if (Capacitor.isNativePlatform() && manifest.bundle_url) {
-    try {
-      const bundle = await CapacitorUpdater.download({
-        url: manifest.bundle_url,
-        version: manifest.version
-      });
-      onProgress?.(85);
-      await CapacitorUpdater.set(bundle);
-      onProgress?.(100);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  // Web / PWA fallback: refresh caches and return smoothly
   onProgress?.(60);
   if ('caches' in window) {
     try {

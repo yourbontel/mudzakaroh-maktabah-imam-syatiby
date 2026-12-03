@@ -9,8 +9,7 @@ import {
 import {
   compareSemver,
   fetchRemoteVersionManifest,
-  installOtaBundle,
-  notifyNativeUpdaterReady
+  installOtaBundle
 } from '../services/updaterService';
 import { toArabicDigits } from '../utils/formatters';
 import type {
@@ -31,7 +30,6 @@ import type {
   ScoreSummaryPayload,
   ScoreUnitSummary,
   ScreenName,
-  StudentAccount,
   UnitData,
   UpdateStatus,
   VersionManifest
@@ -39,7 +37,6 @@ import type {
 
 export const APP_VERSION = '2.1.8';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
-export const SUPER_ADMIN_PIN = '1443';
 
 export const FLAG_REASONS = [
   'Kunci jawaban keliru',
@@ -68,7 +65,7 @@ interface SavedState {
   lockedQuizzes?: string[];
   kajianMarkers?: Record<string, BookKajianMarkers>;
   currentUser?: CurrentUser | null;
-  registeredStudents?: StudentAccount[];
+  registeredStudents?: unknown;
   bookmarks?: Record<string, BookmarkItem>;
   showHarakat?: boolean;
   autoUpdateEnabled?: boolean;
@@ -90,6 +87,7 @@ function loadSaved(): SavedState | null {
 }
 
 const saved = loadSaved();
+const hasStoredToken = Boolean(saved?.authToken && typeof saved.authToken === 'string' && saved.authToken.trim());
 
 export interface AppState {
   catalog: LibraryCatalog | null;
@@ -141,7 +139,6 @@ export interface AppState {
   copiedKajianBookId: string | null;
   copiedAccessConfig: boolean;
   currentUser: CurrentUser | null;
-  registeredStudents: StudentAccount[];
   loginTab: 'student' | 'admin';
   studentAuthMode: 'login' | 'register';
   loginUsername: string;
@@ -216,7 +213,7 @@ export const state: AppState = {
   draftFlagNote: '',
   copiedReport: false,
   isSuperAdmin: Boolean(
-    saved?.currentUser && (saved.currentUser.isAdmin || saved.currentUser.role === 'admin')
+    hasStoredToken && saved?.currentUser && (saved.currentUser.isAdmin || saved.currentUser.role === 'admin')
   ),
   showAdminModal: false,
   adminPinInput: '',
@@ -229,10 +226,7 @@ export const state: AppState = {
   kajianDraftNote: '',
   copiedKajianBookId: null,
   copiedAccessConfig: false,
-  currentUser: saved?.currentUser || null,
-  registeredStudents: (saved?.registeredStudents || []).filter(
-    (s) => !(s.username === 'ahmad' && s.password === '1234' && s.name === 'Ahmad Fauzi')
-  ),
+  currentUser: hasStoredToken ? (saved?.currentUser || null) : null,
   loginTab: 'student',
   studentAuthMode: 'login',
   loginUsername: '',
@@ -244,9 +238,9 @@ export const state: AppState = {
   loginError: '',
   loginNotice: '',
   confirmReset: false,
-  authToken: saved?.authToken || '',
+  authToken: hasStoredToken ? (saved?.authToken || '') : '',
   lastSyncedUsername: saved?.lastSyncedUsername || '',
-  syncStatus: saved?.authToken ? 'idle' : 'offline',
+  syncStatus: hasStoredToken ? 'idle' : 'offline',
   syncPending: Boolean(saved?.syncPending),
   lastSyncAt: saved?.lastSyncAt || '',
   syncMessage: '',
@@ -304,7 +298,6 @@ export function saveState(): void {
         lockedQuizzes: Array.from(state.lockedQuizzes),
         kajianMarkers: state.kajianMarkers,
         currentUser: state.currentUser,
-        registeredStudents: state.registeredStudents,
         bookmarks: state.bookmarks,
         showHarakat: state.showHarakat,
         autoUpdateEnabled: state.autoUpdateEnabled,
@@ -318,6 +311,11 @@ export function saveState(): void {
   } catch {
     // Ignore localStorage quota failure
   }
+}
+
+// Segera bersihkan sisa kredensial plaintext lama jika ada di localStorage
+if (saved && 'registeredStudents' in saved) {
+  saveState();
 }
 
 function nowTimeStr(): string {
@@ -511,7 +509,7 @@ export function scheduleCloudSync(): void {
 export async function syncProgressNow(forcePull = false): Promise<void> {
   if (!state.currentUser || !state.authToken) {
     state.syncStatus = 'offline';
-    state.syncMessage = 'Belum terhubung ke sesi cloud (mode lokal).';
+    state.syncMessage = 'Belum terhubung ke sesi cloud.';
     notifyRender();
     return;
   }
@@ -524,8 +522,11 @@ export async function syncProgressNow(forcePull = false): Promise<void> {
     if (forcePull && !state.syncPending) {
       const remote = await syncService.getState(state.authToken);
       if (remote.user && state.currentUser) {
+        const isAdmin = Boolean(remote.user.isAdmin);
         const canAdmin = Boolean(remote.user.canAdmin || remote.user.isAdmin);
+        state.currentUser.isAdmin = isAdmin;
         state.currentUser.canAdmin = canAdmin;
+        state.isSuperAdmin = isAdmin;
       }
       applyAccessConfig(remote.accessConfig);
       applyCloudProgress(state.currentUser.username, remote.progress);
@@ -542,6 +543,8 @@ export async function syncProgressNow(forcePull = false): Promise<void> {
   } catch (err) {
     if (err instanceof ApiHttpError && err.status === 401) {
       state.authToken = '';
+      state.isSuperAdmin = false;
+      if (state.currentUser) state.currentUser.isAdmin = false;
       state.syncStatus = 'error';
       state.syncMessage = 'Sesi cloud berakhir. Silakan keluar & masuk ulang untuk sinkronisasi.';
     } else {
@@ -641,6 +644,7 @@ export async function loginStudentWithCloud(): Promise<void> {
       state.authToken = res.token;
       state.currentUser = { ...res.user, canAdmin };
       state.isSuperAdmin = Boolean(res.user.isAdmin);
+      state.loginPassword = '';
       applyAccessConfig(res.accessConfig);
       const shouldPushLocal = applyCloudProgress(res.user.username, res.progress);
       state.syncStatus = 'synced';
@@ -656,46 +660,16 @@ export async function loginStudentWithCloud(): Promise<void> {
       void loadLeaderboard();
       return;
     }
+    state.loginError = 'Respons server tidak valid.';
   } catch (err) {
-    if (err instanceof ApiHttpError && (err.status === 400 || err.status === 401)) {
+    if (err instanceof ApiHttpError) {
       state.loginError = err.message;
-      state.authLoading = false;
-      notifyRender();
-      return;
+    } else {
+      state.loginError = 'Login wajib online. Periksa koneksi internet Anda ke server.';
     }
-    // Network / server not uploaded yet -> fall back cleanly to offline auth
   }
-
-  const found = state.registeredStudents.find(
-    (s) => s.username.toLowerCase() === uname && s.password === pass
-  );
-  if (!found) {
-    state.loginError = 'Username atau kata sandi salah. Silakan periksa kembali atau daftar akun pelajar baru.';
-    state.authLoading = false;
-    notifyRender();
-    return;
-  }
-
-  if (state.lastSyncedUsername && state.lastSyncedUsername !== found.username) {
-    state.completedUnits = new Set();
-    state.quizAnswers = {};
-    state.bookmarks = {};
-    state.flaggedQuestions = {};
-  }
-  state.lastSyncedUsername = found.username;
-  state.authToken = '';
-  state.currentUser = {
-    role: 'student',
-    username: found.username,
-    name: found.name,
-    classCode: found.classCode
-  };
-  state.isSuperAdmin = false;
-  state.syncStatus = 'offline';
-  state.screen = 'library';
   state.authLoading = false;
-  saveState();
-  notifyRender(true);
+  notifyRender();
 }
 
 export async function registerStudentWithCloud(): Promise<void> {
@@ -710,8 +684,8 @@ export async function registerStudentWithCloud(): Promise<void> {
     notifyRender();
     return;
   }
-  if (pass.length < 4) {
-    state.loginError = 'Kata sandi minimal 4 karakter.';
+  if (pass.length < 8 || pass.length > 128) {
+    state.loginError = 'Kata sandi harus terdiri dari 8–128 karakter.';
     notifyRender();
     return;
   }
@@ -733,9 +707,6 @@ export async function registerStudentWithCloud(): Promise<void> {
       state.isSuperAdmin = false;
       applyAccessConfig(res.accessConfig);
       applyCloudProgress(res.user.username, res.progress);
-      if (!state.registeredStudents.some((s) => s.username.toLowerCase() === uname)) {
-        state.registeredStudents.push({ username: uname, password: pass, name, classCode: cls });
-      }
       state.regName = '';
       state.regUsername = '';
       state.regClass = '';
@@ -749,55 +720,24 @@ export async function registerStudentWithCloud(): Promise<void> {
       notifyRender(true);
       return;
     }
+    state.loginError = 'Respons pendaftaran tidak valid.';
   } catch (err) {
-    if (err instanceof ApiHttpError && (err.status === 400 || err.status === 409)) {
+    if (err instanceof ApiHttpError) {
       state.loginError = err.message;
-      state.authLoading = false;
-      notifyRender();
-      return;
+    } else {
+      state.loginError = 'Pendaftaran akun baru wajib online. Periksa koneksi internet Anda.';
     }
   }
-
-  if (state.registeredStudents.some((s) => s.username.toLowerCase() === uname)) {
-    state.loginError = 'Username/email ini sudah terdaftar. Silakan masuk atau gunakan username lain.';
-    state.authLoading = false;
-    notifyRender();
-    return;
-  }
-
-  const acc = { username: uname, password: pass, name, classCode: cls };
-  state.registeredStudents.push(acc);
-  state.completedUnits = new Set();
-  state.quizAnswers = {};
-  state.bookmarks = {};
-  state.flaggedQuestions = {};
-  state.lastSyncedUsername = acc.username;
-  state.authToken = '';
-  state.currentUser = {
-    role: 'student',
-    username: acc.username,
-    name: acc.name,
-    classCode: acc.classCode
-  };
-  state.isSuperAdmin = false;
-  state.regName = '';
-  state.regUsername = '';
-  state.regClass = '';
-  state.regPassword = '';
-  state.studentAuthMode = 'login';
-  state.syncStatus = 'offline';
-  state.screen = 'library';
   state.authLoading = false;
-  saveState();
-  notifyRender(true);
+  notifyRender();
 }
 
 export async function loginAdminWithCloud(fromModal: boolean): Promise<void> {
   if (state.authLoading) return;
   const pin = (state.adminPinInput || '').trim();
   if (!pin) {
-    if (fromModal) state.adminPinError = 'Masukkan PIN Super Admin.';
-    else state.loginError = 'Masukkan PIN Super Admin.';
+    if (fromModal) state.adminPinError = 'Masukkan PIN / kata sandi Super Admin.';
+    else state.loginError = 'Masukkan PIN / kata sandi Super Admin.';
     notifyRender();
     return;
   }
@@ -825,45 +765,56 @@ export async function loginAdminWithCloud(fromModal: boolean): Promise<void> {
       notifyRender(!fromModal);
       return;
     }
-  } catch (err) {
-    if (err instanceof ApiHttpError && err.status === 401) {
-      const msg = 'PIN Super Admin salah.';
-      if (fromModal) state.adminPinError = msg;
-      else state.loginError = msg;
-      state.authLoading = false;
-      notifyRender();
-      return;
-    }
-  }
-
-  // Offline fallback
-  if (pin === SUPER_ADMIN_PIN) {
-    state.isSuperAdmin = true;
-    if (state.currentUser) {
-      state.currentUser.isAdmin = true;
-      state.currentUser.canAdmin = true;
-    } else {
-      state.currentUser = {
-        role: 'student',
-        isAdmin: true,
-        canAdmin: true,
-        username: 'azhar',
-        name: 'Azhar Hajid',
-        classCode: 'Maktabah Imam Syatiby'
-      };
-    }
-    state.showAdminModal = false;
-    state.adminPinInput = '';
-    if (!fromModal) state.screen = 'library';
-    state.authLoading = false;
-    saveState();
-    notifyRender(!fromModal);
-  } else {
-    const msg = 'PIN Super Admin salah.';
+    const msg = 'Respons server tidak valid.';
     if (fromModal) state.adminPinError = msg;
     else state.loginError = msg;
-    state.authLoading = false;
-    notifyRender();
+  } catch (err) {
+    const msg =
+      err instanceof ApiHttpError
+        ? err.message
+        : 'Verifikasi Super Admin wajib online. Periksa koneksi internet Anda.';
+    if (fromModal) state.adminPinError = msg;
+    else state.loginError = msg;
+  }
+  state.authLoading = false;
+  notifyRender();
+}
+
+export async function demoteSuperAdminWithCloud(): Promise<void> {
+  const prevToken = state.authToken;
+  state.isSuperAdmin = false;
+  state.adminUsers = [];
+  state.adminUsersError = '';
+  state.resetTargetUser = null;
+  state.resetNewPassword = '';
+  state.kajianEditorKind = null;
+  if (state.currentUser) {
+    state.currentUser.isAdmin = false;
+    if (state.currentUser.role === 'admin') {
+      state.currentUser.role = 'student';
+    }
+  }
+  saveState();
+  notifyRender();
+
+  if (prevToken) {
+    try {
+      const res = await syncService.adminDemote(prevToken);
+      if (res.ok && res.token) {
+        state.authToken = res.token;
+        if (res.user) {
+          state.currentUser = {
+            ...res.user,
+            isAdmin: false,
+            canAdmin: Boolean(res.user.canAdmin)
+          };
+        }
+        saveState();
+        notifyRender();
+      }
+    } catch {
+      // Ignore network/legacy-endpoint failure cleanly while keeping local admin exited
+    }
   }
 }
 
@@ -1027,8 +978,6 @@ export async function hydrateDownloadedBooks(): Promise<void> {
 }
 
 export async function initializeApp(): Promise<void> {
-  void notifyNativeUpdaterReady();
-
   window.addEventListener('online', () => {
     if (state.authToken && state.currentUser && state.syncPending) {
       void syncProgressNow();
@@ -1210,7 +1159,7 @@ export async function runAppUpdate(): Promise<void> {
     saveState();
   } else {
     state.updateStatus = 'error';
-    state.updateMessage = 'Gagal memasang pembaruan OTA. Silakan coba lagi.';
+    state.updateMessage = 'Gagal memasang pembaruan. Silakan coba lagi.';
   }
   notifyRender();
 }
@@ -1357,8 +1306,8 @@ export async function submitResetStudentPassword(): Promise<void> {
   const target = state.resetTargetUser;
   const newPass = state.resetNewPassword.trim();
   if (!target || !state.authToken || !state.isSuperAdmin) return;
-  if (newPass.length < 4) {
-    state.resetPasswordMessage = 'Kata sandi baru minimal 4 karakter.';
+  if (newPass.length < 8 || newPass.length > 128) {
+    state.resetPasswordMessage = 'Kata sandi baru harus terdiri dari 8–128 karakter.';
     notifyRender();
     return;
   }
@@ -1381,5 +1330,3 @@ export async function submitResetStudentPassword(): Promise<void> {
     notifyRender();
   }
 }
-
-

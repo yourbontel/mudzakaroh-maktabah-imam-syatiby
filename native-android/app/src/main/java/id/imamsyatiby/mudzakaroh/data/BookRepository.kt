@@ -13,6 +13,7 @@ import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 class BookRepository(private val context: Context) {
@@ -23,10 +24,49 @@ class BookRepository(private val context: Context) {
         private const val CATALOG_CACHE_FILE = "catalog_cache.json"
         private const val BOOKS_DIR_NAME = "maktabah_books"
         private const val PKG_META_FILE = ".pkg_meta.json"
+
+        private const val MAX_ZIP_BYTES = 25 * 1024 * 1024
+        private const val MAX_ENTRY_BYTES = 5 * 1024 * 1024
+        private const val MAX_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+
+        private val SAFE_ID_REGEX = Regex("^[a-zA-Z0-9_.:@-]{1,80}$")
+        private val SAFE_UNIT_ENTRY_REGEX = Regex("^units/[a-zA-Z0-9_-]{1,80}\\.json$")
+
+        private val ALLOWED_DOWNLOAD_HOSTS = setOf(
+            "elmumtaz.web-id.id",
+            "yourbontel.github.io",
+            "raw.githubusercontent.com",
+            "github.com",
+            "objects.githubusercontent.com",
+            "drive.google.com"
+        )
+
+        fun isAllowedHttpsUrl(rawUrl: String): Boolean {
+            return try {
+                val u = URL(rawUrl.trim())
+                if (!u.protocol.equals("https", ignoreCase = true)) return false
+                val host = u.host.lowercase()
+                ALLOWED_DOWNLOAD_HOSTS.contains(host) ||
+                    host.endsWith(".googleusercontent.com") ||
+                    host.endsWith(".google.com")
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     private val booksRootDir: File
         get() = File(context.filesDir, BOOKS_DIR_NAME).apply { mkdirs() }
+
+    private fun safeBookDir(bookId: String): File {
+        require(SAFE_ID_REGEX.matches(bookId)) { "ID kitab tidak valid: $bookId" }
+        val rootCanon = booksRootDir.canonicalFile
+        val target = File(booksRootDir, bookId).canonicalFile
+        require(target.path.startsWith(rootCanon.path + File.separator)) {
+            "Jalur direktori kitab tidak valid"
+        }
+        return target
+    }
 
     suspend fun loadCatalog(preferNetwork: Boolean = true): LibraryCatalog = withContext(Dispatchers.IO) {
         val cacheFile = File(context.filesDir, CATALOG_CACHE_FILE)
@@ -55,13 +95,14 @@ class BookRepository(private val context: Context) {
 
     fun listDownloadedBookIds(): Set<String> {
         val dirs = booksRootDir.listFiles() ?: return emptySet()
-        return dirs.filter { it.isDirectory && File(it, "toc.json").exists() }
+        return dirs.filter { it.isDirectory && SAFE_ID_REGEX.matches(it.name) && File(it, "toc.json").exists() }
             .map { it.name }
             .toSet()
     }
 
     fun getInstalledBookMeta(bookId: String): InstalledBookMeta {
-        val metaFile = File(File(booksRootDir, bookId), PKG_META_FILE)
+        if (!SAFE_ID_REGEX.matches(bookId)) return InstalledBookMeta()
+        val metaFile = File(safeBookDir(bookId), PKG_META_FILE)
         if (!metaFile.exists()) return InstalledBookMeta()
         return try {
             val obj = JSONObject(metaFile.readText(Charsets.UTF_8))
@@ -76,7 +117,8 @@ class BookRepository(private val context: Context) {
     }
 
     suspend fun loadOfflineBook(bookId: String): BookData? = withContext(Dispatchers.IO) {
-        val bookDir = File(booksRootDir, bookId)
+        if (!SAFE_ID_REGEX.matches(bookId)) return@withContext null
+        val bookDir = safeBookDir(bookId)
         val tocFile = File(bookDir, "toc.json")
         if (!tocFile.exists()) return@withContext null
 
@@ -94,30 +136,45 @@ class BookRepository(private val context: Context) {
         book: BookMeta,
         onProgress: (Int) -> Unit
     ): BookData = withContext(Dispatchers.IO) {
+        val bookDir = safeBookDir(book.bookId)
         onProgress(5)
         val zipBytes = downloadBookZipBytes(book, onProgress)
+        verifyOptionalSha256(zipBytes, book.pkg.sha256)
         onProgress(70)
 
-        val bookDir = File(booksRootDir, book.bookId)
         val unitsDir = File(bookDir, "units")
         if (bookDir.exists()) bookDir.deleteRecursively()
         unitsDir.mkdirs()
 
+        val bookCanonical = bookDir.canonicalFile
+        val unitsCanonical = unitsDir.canonicalFile
         var tocJson: String? = null
         val unitEntries = mutableMapOf<String, String>()
+        var totalExtracted = 0
 
         ZipInputStream(BufferedInputStream(ByteArrayInputStream(zipBytes))).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory) {
                     val name = entry.name.trimStart('/')
-                    val content = zis.readBytes().toString(Charsets.UTF_8)
                     if (name == "toc.json") {
+                        val content = readBoundedUtf8(zis, MAX_ENTRY_BYTES, totalExtracted)
+                        totalExtracted += content.toByteArray(Charsets.UTF_8).size
+                        val tocOut = File(bookDir, "toc.json").canonicalFile
+                        require(tocOut.path.startsWith(bookCanonical.path + File.separator)) {
+                            "Jalur toc.json tidak valid"
+                        }
                         tocJson = content
-                        File(bookDir, "toc.json").writeText(content, Charsets.UTF_8)
-                    } else if (name.startsWith("units/") && name.endsWith(".json")) {
+                        tocOut.writeText(content, Charsets.UTF_8)
+                    } else if (SAFE_UNIT_ENTRY_REGEX.matches(name)) {
                         val fileName = name.removePrefix("units/")
-                        File(unitsDir, fileName).writeText(content, Charsets.UTF_8)
+                        val unitOut = File(unitsDir, fileName).canonicalFile
+                        require(unitOut.path.startsWith(unitsCanonical.path + File.separator)) {
+                            "Jalur entri unit tidak valid: $name"
+                        }
+                        val content = readBoundedUtf8(zis, MAX_ENTRY_BYTES, totalExtracted)
+                        totalExtracted += content.toByteArray(Charsets.UTF_8).size
+                        unitOut.writeText(content, Charsets.UTF_8)
                         unitEntries[fileName] = content
                     }
                 }
@@ -150,8 +207,42 @@ class BookRepository(private val context: Context) {
     }
 
     suspend fun deleteOfflineBook(bookId: String) = withContext(Dispatchers.IO) {
-        val dir = File(booksRootDir, bookId)
+        if (!SAFE_ID_REGEX.matches(bookId)) return@withContext
+        val dir = safeBookDir(bookId)
         if (dir.exists()) dir.deleteRecursively()
+    }
+
+    private fun readBoundedUtf8(
+        zis: InputStream,
+        maxEntryBytes: Int,
+        alreadyExtractedBytes: Int
+    ): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var entryBytes = 0
+        while (true) {
+            val read = zis.read(buf)
+            if (read <= 0) break
+            entryBytes += read
+            if (entryBytes > maxEntryBytes) {
+                throw SecurityException("Ukuran entri ZIP melebihi batas aman.")
+            }
+            if (alreadyExtractedBytes + entryBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                throw SecurityException("Total ukuran ekstraksi ZIP melebihi batas aman.")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray().toString(Charsets.UTF_8)
+    }
+
+    private fun verifyOptionalSha256(bytes: ByteArray, expectedHex: String) {
+        val clean = expectedHex.trim().lowercase()
+        if (clean.isBlank()) return
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        val actual = digest.joinToString("") { "%02x".format(it) }
+        if (actual != clean) {
+            throw SecurityException("Verifikasi integritas SHA-256 paket kitab gagal.")
+        }
     }
 
     private fun downloadBookZipBytes(book: BookMeta, onProgress: (Int) -> Unit): ByteArray {
@@ -160,19 +251,23 @@ class BookRepository(private val context: Context) {
 
         if (book.pkg.url.isNotBlank()) {
             val u = book.pkg.url.trim()
-            if (u.startsWith("http://") || u.startsWith("https://")) {
-                candidates.add(u)
-            } else {
+            if (u.startsWith("https://", ignoreCase = true)) {
+                if (isAllowedHttpsUrl(u)) candidates.add(u)
+            } else if (!u.startsWith("http://", ignoreCase = true)) {
                 val clean = u.removePrefix("./data/").removePrefix("./")
-                candidates.add(remoteFolder + clean)
+                val resolved = remoteFolder + clean
+                if (isAllowedHttpsUrl(resolved)) candidates.add(resolved)
             }
         }
-        if (book.pkg.filename.isNotBlank()) {
+        if (book.pkg.filename.isNotBlank() && Regex("^[a-zA-Z0-9._-]+$").matches(book.pkg.filename)) {
             val byName = remoteFolder + book.pkg.filename
-            if (!candidates.contains(byName)) candidates.add(byName)
+            if (isAllowedHttpsUrl(byName) && !candidates.contains(byName)) candidates.add(byName)
         }
-        if (book.pkg.downloadUrl.isNotBlank() && !candidates.contains(book.pkg.downloadUrl)) {
-            candidates.add(book.pkg.downloadUrl)
+        if (book.pkg.downloadUrl.isNotBlank()) {
+            val dl = book.pkg.downloadUrl.trim()
+            if (isAllowedHttpsUrl(dl) && !candidates.contains(dl)) {
+                candidates.add(dl)
+            }
         }
 
         for (url in candidates) {
@@ -184,7 +279,7 @@ class BookRepository(private val context: Context) {
         }
 
         // Bundled fallback inside APK assets/data/
-        if (book.pkg.filename.isNotBlank()) {
+        if (book.pkg.filename.isNotBlank() && Regex("^[a-zA-Z0-9._-]+$").matches(book.pkg.filename)) {
             context.assets.open("data/${book.pkg.filename}").use { stream ->
                 onProgress(55)
                 return stream.readBytes()
@@ -219,11 +314,17 @@ class BookRepository(private val context: Context) {
         try {
             val code = conn.responseCode
             if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            if (!conn.url.protocol.equals("https", ignoreCase = true)) {
+                throw SecurityException("Unduhan wajib menggunakan HTTPS.")
+            }
             val contentType = conn.contentType ?: ""
             if (contentType.contains("text/html", ignoreCase = true)) {
                 throw IllegalStateException("Respons HTML bukan arsip .zip")
             }
             val total = conn.contentLength.takeIf { it > 0 } ?: 0
+            if (total > MAX_ZIP_BYTES) {
+                throw SecurityException("Ukuran file arsip melebihi batas aman.")
+            }
             val out = ByteArrayOutputStream()
             val buf = ByteArray(16 * 1024)
             var received = 0
@@ -232,8 +333,11 @@ class BookRepository(private val context: Context) {
                 while (true) {
                     val read = stream.read(buf)
                     if (read <= 0) break
-                    out.write(buf, 0, read)
                     received += read
+                    if (received > MAX_ZIP_BYTES) {
+                        throw SecurityException("Ukuran file arsip melebihi batas aman.")
+                    }
+                    out.write(buf, 0, read)
                     if (total > 0) {
                         onProgress(((received * 65L) / total).toInt().coerceIn(5, 65))
                     } else {
@@ -276,7 +380,8 @@ class BookRepository(private val context: Context) {
                     sizeKb = pkgObj.optInt("size_kb", 0),
                     dataVersion = pkgObj.optString("data_version", ""),
                     url = pkgObj.optString("url", ""),
-                    downloadUrl = pkgObj.optString("download_url", "")
+                    downloadUrl = pkgObj.optString("download_url", ""),
+                    sha256 = pkgObj.optString("sha256", "")
                 )
             )
         }

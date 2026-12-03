@@ -6,6 +6,15 @@ export function toArabicDigits(num: number | string): string {
   return String(num).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)]);
 }
 
+export function safeInt(val: unknown, fallback = 0): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  return Number.isFinite(n) ? Math.trunc(n) : fallback;
+}
+
+export function isSafeId(val: unknown, maxLen = 120): val is string {
+  return typeof val === 'string' && val.length > 0 && val.length <= maxLen && /^[a-zA-Z0-9_.:@-]+$/.test(val);
+}
+
 export function escapeHtml(s: unknown): string {
   if (s == null) return '';
   return String(s)

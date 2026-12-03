@@ -24,7 +24,6 @@ function getDb(array $config): PDO
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
-        initMysqlTables($pdo);
     } else {
         $sqlitePath = $config['sqlite_path'] ?? (__DIR__ . '/storage/mudzakaroh.sqlite');
         $dir = dirname($sqlitePath);
@@ -37,11 +36,46 @@ function getDb(array $config): PDO
         ]);
         $pdo->exec('PRAGMA foreign_keys = ON;');
         $pdo->exec('PRAGMA journal_mode = WAL;');
+    }
+
+    ensureSchemaUpToDate($pdo, $driver);
+    return $pdo;
+}
+
+function ensureSchemaUpToDate(PDO $pdo, string $driver): void
+{
+    $schemaVersion = 'v2_sec_hardening';
+    try {
+        $chk = $pdo->prepare('SELECT setting_value FROM mudzakaroh_settings WHERE setting_key = ? LIMIT 1');
+        $chk->execute(['schema_version']);
+        $row = $chk->fetch();
+        if ($row && $row['setting_value'] === $schemaVersion) {
+            return;
+        }
+    } catch (Throwable $e) {
+        // Tabel belum ada; lanjutkan pembuatan skema
+    }
+
+    if ($driver === 'mysql') {
+        initMysqlTables($pdo);
+    } else {
         initSqliteTables($pdo);
     }
 
     seedInitialData($pdo);
-    return $pdo;
+
+    // Revokasi sesi lama plaintext saat migrasi ke token tersimpan SHA-256
+    $pdo->exec('DELETE FROM mudzakaroh_sessions');
+
+    $chk = $pdo->prepare('SELECT setting_key FROM mudzakaroh_settings WHERE setting_key = ? LIMIT 1');
+    $chk->execute(['schema_version']);
+    if ($chk->fetch()) {
+        $upd = $pdo->prepare('UPDATE mudzakaroh_settings SET setting_value = ? WHERE setting_key = ?');
+        $upd->execute([$schemaVersion, 'schema_version']);
+    } else {
+        $ins = $pdo->prepare('INSERT INTO mudzakaroh_settings (setting_key, setting_value) VALUES (?, ?)');
+        $ins->execute(['schema_version', $schemaVersion]);
+    }
 }
 
 function initMysqlTables(PDO $pdo): void
@@ -107,6 +141,16 @@ function initMysqlTables(PDO $pdo): void
           PRIMARY KEY (`setting_key`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `mudzakaroh_rate_limits` (
+          `rate_key` VARCHAR(128) NOT NULL,
+          `attempts` INT UNSIGNED NOT NULL DEFAULT 0,
+          `first_attempt_at` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+          `blocked_until` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+          PRIMARY KEY (`rate_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    ");
 }
 
 function initSqliteTables(PDO $pdo): void
@@ -165,6 +209,15 @@ function initSqliteTables(PDO $pdo): void
             updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
     ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS mudzakaroh_rate_limits (
+            rate_key TEXT PRIMARY KEY,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            first_attempt_at INTEGER NOT NULL DEFAULT 0,
+            blocked_until INTEGER NOT NULL DEFAULT 0
+        );
+    ");
 }
 
 function seedInitialData(PDO $pdo): void
@@ -178,17 +231,14 @@ function seedInitialData(PDO $pdo): void
         $delDemo->execute([(int) $demoRow['id']]);
     }
 
-    // Pastikan tersedia akun Super Admin Azhar Hajid jika belum ada admin
+    // Pastikan tersedia akun Super Admin Azhar Hajid hanya jika belum ada akun admin sama sekali
     $admStmt = $pdo->query('SELECT id FROM mudzakaroh_users WHERE is_admin = 1 LIMIT 1');
     if (!$admStmt->fetch()) {
         $chkAzhar = $pdo->prepare('SELECT id FROM mudzakaroh_users WHERE username = ? LIMIT 1');
         $chkAzhar->execute(['azhar']);
-        if ($chkAzhar->fetch()) {
-            $updAzhar = $pdo->prepare('UPDATE mudzakaroh_users SET is_admin = 1, name = ? WHERE username = ?');
-            $updAzhar->execute(['Azhar Hajid', 'azhar']);
-        } else {
+        if (!$chkAzhar->fetch()) {
             $ins = $pdo->prepare('INSERT INTO mudzakaroh_users (username, password_hash, name, class_code, is_admin) VALUES (?, ?, ?, ?, 1)');
-            $ins->execute(['azhar', password_hash(bin2hex(random_bytes(8)), PASSWORD_DEFAULT), 'Azhar Hajid', 'Maktabah Imam Syatiby']);
+            $ins->execute(['azhar', password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT), 'Azhar Hajid', 'Maktabah Imam Syatiby']);
         }
     }
 

@@ -5,8 +5,8 @@
  * Aman & terisolasi:
  * - Default menggunakan SQLite di folder storage/ (terproteksi .htaccess) agar
  *   langsung berjalan setelah upload via FileZilla tanpa menyentuh database lain.
- * - Untuk memakai MySQL di cPanel/hosting Anda, ubah 'driver' => 'mysql'
- *   dan isi kredensial database di bawah ini (seluruh tabel memakai prefix mudzakaroh_).
+ * - Sangat disarankan memindahkan sqlite_path & konfigurasi sensitif ke luar web root
+ *   (mis. di atas public_html/) bila hosting mendukung.
  */
 
 return [
@@ -26,18 +26,19 @@ return [
         'charset' => 'utf8mb4',
     ],
 
-    // PIN Super Admin default: 1443 (segera ubah setelah deploy!)
-    // Anda dapat mengganti dengan hash baru dari PHP: password_hash('PIN_BARU', PASSWORD_DEFAULT)
-    'admin_pin' => '1443',
+    // Hash kata sandi/PIN Super Admin (opsional jika sudah disimpan di tabel mudzakaroh_settings).
+    // Buat hash dengan PHP: php -r "echo password_hash('SANDI_KUAT_ANDA', PASSWORD_DEFAULT);"
+    // Jika kosong dan belum ada di database, login Super Admin dinonaktifkan (fail-closed).
+    'admin_pin_hash' => getenv('MUDZAKAROH_ADMIN_PIN_HASH') ?: '',
 
-    // Masa berlaku token sesi (hari)
-    'session_ttl_days' => 60,
+    // Masa berlaku token sesi pelajar (hari) & sesi Super Admin (jam)
+    'session_ttl_days' => 14,
+    'admin_session_ttl_hours' => 12,
 
     // Daftar origin yang diizinkan (CORS)
     'allowed_origins' => [
         'https://localhost',
         'http://localhost',
-        'capacitor://localhost',
         'http://localhost:5173',
         'https://elmumtaz.web-id.id',
         'https://yourbontel.github.io',
