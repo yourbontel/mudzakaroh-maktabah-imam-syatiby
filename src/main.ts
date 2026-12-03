@@ -793,6 +793,12 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 
+window.addEventListener('online', () => {
+  if (state.currentUser && state.authToken) {
+    void syncProgressNow(false);
+  }
+});
+
 subscribe(renderApp);
 updateClock();
 setInterval(updateClock, 30000);

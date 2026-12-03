@@ -35,7 +35,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.8';
+export const APP_VERSION = '2.1.9';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 
 export const FLAG_REASONS = [
@@ -542,15 +542,11 @@ export async function syncProgressNow(forcePull = false): Promise<void> {
     saveState();
   } catch (err) {
     if (err instanceof ApiHttpError && err.status === 401) {
-      state.authToken = '';
-      state.isSuperAdmin = false;
-      if (state.currentUser) state.currentUser.isAdmin = false;
-      state.syncStatus = 'error';
-      state.syncMessage = 'Sesi cloud berakhir. Silakan keluar & masuk ulang untuk sinkronisasi.';
-    } else {
-      state.syncStatus = 'offline';
-      state.syncMessage = 'Menunggu koneksi ke server elmumtaz.web-id.id.';
+      handleSessionExpiredOn401();
+      return;
     }
+    state.syncStatus = 'offline';
+    state.syncMessage = 'Menunggu koneksi ke server elmumtaz.web-id.id.';
     saveState();
   }
   notifyRender();
@@ -613,6 +609,10 @@ export async function syncAccessConfigToCloud(): Promise<void> {
     state.syncMessage = '';
     saveState();
   } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 401) {
+      handleSessionExpiredOn401();
+      return;
+    }
     state.syncStatus = 'error';
     state.syncMessage =
       err instanceof Error ? `Gagal menyimpan kunci ke server: ${err.message}` : 'Gagal menyimpan kunci ke server.';
@@ -816,6 +816,33 @@ export async function demoteSuperAdminWithCloud(): Promise<void> {
       // Ignore network/legacy-endpoint failure cleanly while keeping local admin exited
     }
   }
+}
+
+export function handleSessionExpiredOn401(
+  reason = 'Sesi Anda telah berakhir atau direset. Silakan masuk kembali.'
+): void {
+  state.authToken = '';
+  state.currentUser = null;
+  state.isSuperAdmin = false;
+  state.showAdminModal = false;
+  state.loginTab = 'student';
+  state.studentAuthMode = 'login';
+  state.loginError = reason;
+  state.loginPassword = '';
+  state.adminPinInput = '';
+  state.adminPinError = '';
+  state.syncStatus = 'offline';
+  state.syncMessage = '';
+  state.leaderboard = [];
+  state.leaderboardError = '';
+  state.expandedLeaderboardUser = null;
+  state.adminUsers = [];
+  state.adminUsersError = '';
+  state.resetTargetUser = null;
+  state.resetNewPassword = '';
+  state.resetPasswordMessage = '';
+  saveState();
+  notifyRender(true);
 }
 
 export function logoutWithCloud(): void {
@@ -1274,6 +1301,10 @@ export async function loadLeaderboard(): Promise<void> {
     state.leaderboard = await syncService.getLeaderboard(state.authToken);
     state.leaderboardError = '';
   } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 401) {
+      handleSessionExpiredOn401();
+      return;
+    }
     state.leaderboardError = err instanceof Error ? err.message : 'Gagal memuat papan nilai.';
   } finally {
     state.leaderboardLoading = false;
@@ -1295,6 +1326,10 @@ export async function loadAdminUsers(): Promise<void> {
     state.adminUsers = await syncService.adminListUsers(state.authToken);
     state.adminUsersError = '';
   } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 401) {
+      handleSessionExpiredOn401();
+      return;
+    }
     state.adminUsersError = err instanceof Error ? err.message : 'Gagal memuat daftar pelajar.';
   } finally {
     state.adminUsersLoading = false;
@@ -1324,6 +1359,10 @@ export async function submitResetStudentPassword(): Promise<void> {
     state.resetTargetUser = null;
     state.resetNewPassword = '';
   } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 401) {
+      handleSessionExpiredOn401();
+      return;
+    }
     state.resetPasswordMessage = err instanceof Error ? err.message : 'Gagal mereset kata sandi.';
   } finally {
     state.resetPasswordLoading = false;

@@ -1,11 +1,11 @@
 {
-  "version": "2.1.8",
-  "versionCode": 12,
-  "released_at": "2026-12-02",
+  "version": "2.1.9",
+  "versionCode": 13,
+  "released_at": "2026-12-03",
   "min_native_version": "2.1.0",
   "apk_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases/latest/download/mudzakaroh-syatiby-native-release.apk",
   "release_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases",
   "bundle_url": "",
   "catalog_url": "./data/library.json",
-  "notes": "Sinkronisasi otomatis status kunci kitab/materi/soal & penanda kajian antar-akun saat membuka aplikasi, berpindah tab, atau membuka kitab."
+  "notes": "Peningkatan keamanan (login wajib online, penyimpanan token terenkripsi AndroidKeyStore, auto-keluar saat sesi berakhir/direset, dan proteksi API & unduhan kitab)."
 }

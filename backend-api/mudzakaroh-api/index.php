@@ -858,7 +858,10 @@ switch ($action) {
 
     case 'admin_list_users': {
         $session = authenticateSession($pdo);
-        if (!$session || ((int) $session['is_admin_session']) !== 1) {
+        if (!$session) {
+            respond(401, ['ok' => false, 'error' => 'Sesi tidak valid atau telah berakhir.']);
+        }
+        if (((int) $session['is_admin_session']) !== 1) {
             respond(403, ['ok' => false, 'error' => 'Akses ditolak. Memerlukan sesi Super Admin.']);
         }
         $stmt = $pdo->query('SELECT id, username, name, class_code, is_admin, created_at FROM mudzakaroh_users ORDER BY name ASC, id ASC');
@@ -882,7 +885,10 @@ switch ($action) {
 
     case 'admin_reset_user_password': {
         $session = authenticateSession($pdo);
-        if (!$session || ((int) $session['is_admin_session']) !== 1) {
+        if (!$session) {
+            respond(401, ['ok' => false, 'error' => 'Sesi tidak valid atau telah berakhir.']);
+        }
+        if (((int) $session['is_admin_session']) !== 1) {
             respond(403, ['ok' => false, 'error' => 'Akses ditolak. Memerlukan sesi Super Admin.']);
         }
         $body = readJsonBody();
@@ -925,7 +931,10 @@ switch ($action) {
 
     case 'save_access_config': {
         $session = authenticateSession($pdo);
-        if (!$session || ((int) $session['is_admin_session']) !== 1) {
+        if (!$session) {
+            respond(401, ['ok' => false, 'error' => 'Sesi tidak valid atau telah berakhir.']);
+        }
+        if (((int) $session['is_admin_session']) !== 1) {
             respond(403, ['ok' => false, 'error' => 'Akses ditolak. Memerlukan sesi Super Admin.']);
         }
         $body = readJsonBody();
@@ -960,7 +969,10 @@ switch ($action) {
 
     case 'change_admin_pin': {
         $session = authenticateSession($pdo);
-        if (!$session || ((int) $session['is_admin_session']) !== 1) {
+        if (!$session) {
+            respond(401, ['ok' => false, 'error' => 'Sesi tidak valid atau telah berakhir.']);
+        }
+        if (((int) $session['is_admin_session']) !== 1) {
             respond(403, ['ok' => false, 'error' => 'Akses ditolak. Memerlukan sesi Super Admin.']);
         }
 
@@ -973,7 +985,7 @@ switch ($action) {
 
         if (!verifyAdminPin($pdo, $config, $currentPin)) {
             recordFailedAttempt($pdo, $ipKey, 5, 900, 1800);
-            respond(401, ['ok' => false, 'error' => 'PIN / kata sandi Super Admin lama salah.']);
+            respond(403, ['ok' => false, 'error' => 'PIN / kata sandi Super Admin lama salah.']);
         }
         if (strlen($newPin) < 8 || strlen($newPin) > 128) {
             respond(400, ['ok' => false, 'error' => 'PIN / kata sandi Super Admin baru harus 8–128 karakter.']);

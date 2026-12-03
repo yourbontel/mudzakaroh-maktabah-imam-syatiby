@@ -940,6 +940,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 persistState()
                 Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
             } catch (e: ApiException) {
+                if (e.statusCode == 401) {
+                    handleSessionExpiredOn401()
+                    return@launch
+                }
                 _uiState.update { it.copy(changePinLoading = false, changePinError = e.message) }
             } catch (_: Exception) {
                 _uiState.update {
@@ -995,6 +999,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 authToken = "",
                 currentUser = null,
+                showAdminModal = false,
+                adminPinError = "",
+                showChangeAdminPinDialog = false,
+                changePinError = "",
                 loginError = "",
                 leaderboard = emptyList(),
                 leaderboardError = "",
@@ -1002,6 +1010,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 adminUsersError = "",
                 resetPasswordMessage = "",
                 syncStatus = SyncStatus.OFFLINE
+            )
+        }
+        persistState()
+    }
+
+    private fun handleSessionExpiredOn401(
+        reason: String = "Sesi Anda telah berakhir atau direset. Silakan masuk kembali."
+    ) {
+        tokenStorage.clearToken()
+        _uiState.update {
+            it.copy(
+                authToken = "",
+                currentUser = null,
+                showAdminModal = false,
+                adminPinError = "",
+                showChangeAdminPinDialog = false,
+                changePinLoading = false,
+                changePinError = "",
+                loginError = reason,
+                leaderboard = emptyList(),
+                leaderboardLoading = false,
+                leaderboardError = "",
+                adminUsers = emptyList(),
+                adminUsersLoading = false,
+                adminUsersError = "",
+                resetPasswordLoading = false,
+                resetPasswordMessage = "",
+                syncStatus = SyncStatus.OFFLINE,
+                syncMessage = ""
             )
         }
         persistState()
@@ -1023,6 +1060,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val items = syncRepo.getLeaderboard(st.authToken)
                 _uiState.update { it.copy(leaderboard = items, leaderboardLoading = false, leaderboardError = "") }
+            } catch (e: ApiException) {
+                if (e.statusCode == 401) {
+                    handleSessionExpiredOn401()
+                    return@launch
+                }
+                _uiState.update {
+                    it.copy(
+                        leaderboardLoading = false,
+                        leaderboardError = e.message
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -1046,6 +1094,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val list = syncRepo.adminListUsers(st.authToken)
                 _uiState.update { it.copy(adminUsers = list, adminUsersLoading = false, adminUsersError = "") }
+            } catch (e: ApiException) {
+                if (e.statusCode == 401) {
+                    handleSessionExpiredOn401()
+                    return@launch
+                }
+                _uiState.update {
+                    it.copy(
+                        adminUsersLoading = false,
+                        adminUsersError = e.message
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -1080,6 +1139,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(resetPasswordLoading = false, resetPasswordMessage = msg) }
                 Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
                 onDone(true, msg)
+            } catch (e: ApiException) {
+                if (e.statusCode == 401) {
+                    handleSessionExpiredOn401()
+                    onDone(false, "Sesi Anda telah berakhir. Silakan masuk kembali.")
+                    return@launch
+                }
+                val errMsg = e.message
+                _uiState.update { it.copy(resetPasswordLoading = false, resetPasswordMessage = errMsg) }
+                onDone(false, errMsg)
             } catch (e: Exception) {
                 val errMsg = e.message ?: "Gagal mereset kata sandi."
                 _uiState.update { it.copy(resetPasswordLoading = false, resetPasswordMessage = errMsg) }
@@ -1329,6 +1397,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 persistState()
+            } catch (e: ApiException) {
+                if (e.statusCode == 401) {
+                    handleSessionExpiredOn401()
+                    return@launch
+                }
+                _uiState.update {
+                    it.copy(
+                        syncStatus = SyncStatus.ERROR,
+                        syncMessage = e.message
+                    )
+                }
+                Toast.makeText(
+                    getApplication(),
+                    "Gagal menyimpan kunci ke server: ${e.message}",
+                    Toast.LENGTH_SHORT
+                ).show()
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -1465,19 +1549,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: ApiException) {
                 if (e.statusCode == 401) {
-                    tokenStorage.clearToken()
-                    _uiState.update {
-                        it.copy(
-                            authToken = "",
-                            currentUser = it.currentUser?.copy(isAdmin = false),
-                            syncStatus = SyncStatus.ERROR,
-                            syncMessage = "Sesi cloud berakhir. Silakan keluar & masuk ulang."
-                        )
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(syncStatus = SyncStatus.OFFLINE, syncMessage = "Menunggu koneksi ke elmumtaz.web-id.id.")
-                    }
+                    handleSessionExpiredOn401()
+                    return@launch
+                }
+                _uiState.update {
+                    it.copy(syncStatus = SyncStatus.OFFLINE, syncMessage = "Menunggu koneksi ke elmumtaz.web-id.id.")
                 }
                 persistState()
             } catch (_: Exception) {
