@@ -191,6 +191,11 @@ enum class KajianMarkerKind {
     COMPLETED
 }
 
+data class PendingScrollSentence(
+    val lang: String,
+    val index: Int
+)
+
 data class KajianMarkerEntry(
     val unitId: String,
     val unitNumber: Int,
@@ -199,6 +204,9 @@ data class KajianMarkerEntry(
     val subtopicTitle: String = "",
     val bookPage: Int,
     val pageIdx: Int,
+    val sentenceIndex: Int? = null,
+    val sentenceLang: String = "ar",
+    val sentenceText: String = "",
     val note: String = "",
     val updatedAt: String = "",
     val updatedBy: String = ""

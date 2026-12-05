@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,6 +29,7 @@ import id.imamsyatiby.mudzakaroh.model.KajianMarkerKind
 import id.imamsyatiby.mudzakaroh.ui.components.EditorialCard
 import id.imamsyatiby.mudzakaroh.ui.theme.ArabicFonts
 import id.imamsyatiby.mudzakaroh.ui.theme.LocalEditorialPalette
+import id.imamsyatiby.mudzakaroh.util.ArabicFormatter
 import id.imamsyatiby.mudzakaroh.viewmodel.MainUiState
 import id.imamsyatiby.mudzakaroh.viewmodel.MainViewModel
 
@@ -149,9 +151,28 @@ fun TocScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("🏁 Batas Selesai Kajian • hlm. ${c.bookPage}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val kalLabel = if (c.sentenceIndex != null && c.sentenceIndex >= 1) {
+                                    " • Kalimat ke-${c.sentenceIndex} (${if (c.sentenceLang == "id") "Indo" else "Arab"})"
+                                } else {
+                                    ""
+                                }
+                                Text("🏁 Batas Selesai Kajian • hlm. ${c.bookPage}$kalLabel", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.textMain)
                                 Text("Unit ${c.unitNumber}: ${c.unitTitle}", fontSize = 11.sp, color = p.textMuted)
+                                if (c.sentenceText.isNotBlank()) {
+                                    val isId = c.sentenceLang == "id"
+                                    CompositionLocalProvider(LocalLayoutDirection provides if (isId) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+                                        Text(
+                                            "“${ArabicFormatter.truncateSnippet(c.sentenceText, 120)}”",
+                                            fontFamily = if (isId) null else ArabicFonts.Naskh,
+                                            fontSize = 11.sp,
+                                            color = p.textMain,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
                                 if (c.note.isNotBlank()) {
                                     Text(c.note, fontSize = 10.sp, color = p.textLight)
                                 }
@@ -179,9 +200,28 @@ fun TocScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("📌 Akan Dibahas • hlm. ${pl.bookPage}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val kalLabel = if (pl.sentenceIndex != null && pl.sentenceIndex >= 1) {
+                                    " • Kalimat ke-${pl.sentenceIndex} (${if (pl.sentenceLang == "id") "Indo" else "Arab"})"
+                                } else {
+                                    ""
+                                }
+                                Text("📌 Akan Dibahas • hlm. ${pl.bookPage}$kalLabel", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.accentText)
                                 Text("Unit ${pl.unitNumber}: ${pl.unitTitle}", fontSize = 11.sp, color = p.textMuted)
+                                if (pl.sentenceText.isNotBlank()) {
+                                    val isId = pl.sentenceLang == "id"
+                                    CompositionLocalProvider(LocalLayoutDirection provides if (isId) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+                                        Text(
+                                            "“${ArabicFormatter.truncateSnippet(pl.sentenceText, 120)}”",
+                                            fontFamily = if (isId) null else ArabicFonts.Naskh,
+                                            fontSize = 11.sp,
+                                            color = p.textMain,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
                                 if (pl.note.isNotBlank()) {
                                     Text(pl.note, fontSize = 10.sp, color = p.textLight)
                                 }
@@ -339,23 +379,25 @@ fun TocScreen(
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                             if (hasPlanned) {
+                                                val plKal = bookKajian?.planned?.sentenceIndex?.takeIf { it >= 1 }?.let { " • kal. $it" }.orEmpty()
                                                 Box(
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(6.dp))
                                                         .background(p.accentSoft)
                                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                                 ) {
-                                                    Text("Kajian hlm. ${bookKajian?.planned?.bookPage}", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                                                    Text("Kajian hlm. ${bookKajian?.planned?.bookPage}$plKal", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.accentText)
                                                 }
                                             }
                                             if (hasCompleted) {
+                                                val cKal = bookKajian?.completed?.sentenceIndex?.takeIf { it >= 1 }?.let { " • kal. $it" }.orEmpty()
                                                 Box(
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(6.dp))
                                                         .background(p.goldSoft)
                                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                                 ) {
-                                                    Text("Selesai hlm. ${bookKajian?.completed?.bookPage}", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                                                    Text("Selesai hlm. ${bookKajian?.completed?.bookPage}$cKal", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.gold)
                                                 }
                                             }
                                             if (qAns > 0) {

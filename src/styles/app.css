@@ -308,3 +308,94 @@ body {
 #phoneFrame[data-theme="dark"] .android-status-bar span.rounded-full {
   background-color: #050505 !important;
 }
+
+/* Kajian sentence highlight & selection mode */
+.kitab-sentence {
+  border-radius: 6px;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kitab-sentence-selectable {
+  cursor: pointer;
+  padding: 2px 4px;
+  margin: 0 1px;
+  border-bottom: 1.5px dashed var(--border);
+}
+
+.kitab-sentence-selectable:hover {
+  background-color: var(--bg-subtle);
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+}
+
+.kitab-sentence-draft {
+  box-shadow: inset 0 0 0 1.5px var(--accent-text);
+}
+
+.kajian-hl-planned {
+  background-color: var(--accent-soft);
+  padding: 2px 6px;
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+  scroll-margin-top: 88px;
+}
+
+.kajian-hl-completed {
+  background-color: var(--gold-soft);
+  padding: 2px 6px;
+  box-shadow: inset 0 0 0 1px var(--gold);
+  scroll-margin-top: 88px;
+}
+
+.kajian-hl-both {
+  background: linear-gradient(90deg, var(--gold-soft), var(--accent-soft));
+  padding: 2px 6px;
+  box-shadow: inset 0 0 0 1.5px var(--accent-text);
+  scroll-margin-top: 88px;
+}
+
+.kajian-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: 999px;
+  margin-inline-end: 6px;
+  vertical-align: middle;
+}
+
+.kajian-tag-planned {
+  background-color: var(--accent);
+  color: #ffffff;
+}
+
+.kajian-tag-completed {
+  background-color: var(--gold);
+  color: #ffffff;
+}
+
+.kajian-tag-both {
+  background-color: var(--accent);
+  color: #ffffff;
+}
+
+.kajian-num-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  margin-inline-end: 4px;
+  vertical-align: middle;
+}

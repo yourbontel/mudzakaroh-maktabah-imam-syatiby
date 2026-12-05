@@ -7,7 +7,7 @@ import {
   state,
   uKey
 } from '../state/store';
-import { escapeHtml, safeInt } from '../utils/formatters';
+import { escapeHtml, safeInt, truncateSnippet } from '../utils/formatters';
 
 export function renderToc(): string {
   const bd = curBookData();
@@ -61,12 +61,16 @@ export function renderToc(): string {
                 <div class="flex items-center gap-1 flex-wrap justify-end">
                   ${
                     hasPlanned
-                      ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emeraldSoft text-emeraldDeep">Kajian hlm. ${safeInt(bookKajian?.planned?.bookPage)}</span>`
+                      ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emeraldSoft text-emeraldDeep">Kajian hlm. ${safeInt(bookKajian?.planned?.bookPage)}${
+                          bookKajian?.planned?.sentenceIndex ? ` • kal. ${safeInt(bookKajian.planned.sentenceIndex)}` : ''
+                        }</span>`
                       : ''
                   }
                   ${
                     hasCompleted
-                      ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-goldSoft text-goldMuted">Selesai hlm. ${safeInt(bookKajian?.completed?.bookPage)}</span>`
+                      ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-goldSoft text-goldMuted">Selesai hlm. ${safeInt(bookKajian?.completed?.bookPage)}${
+                          bookKajian?.completed?.sentenceIndex ? ` • kal. ${safeInt(bookKajian.completed.sentenceIndex)}` : ''
+                        }</span>`
                       : ''
                   }
                   ${
@@ -182,10 +186,21 @@ export function renderToc(): string {
           bookKajian.completed
             ? `
           <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-goldSoft border border-goldMuted/35">
-            <div class="min-w-0">
-              <p class="text-[11px] font-bold text-ink">🏁 Batas Selesai Kajian • hlm. ${safeInt(bookKajian.completed.bookPage)}</p>
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <p class="text-[11px] font-bold text-ink">🏁 Batas Selesai Kajian • hlm. ${safeInt(bookKajian.completed.bookPage)}${
+                bookKajian.completed.sentenceIndex
+                  ? ` • Kalimat ke-${safeInt(bookKajian.completed.sentenceIndex)} (${bookKajian.completed.sentenceLang === 'id' ? 'Indo' : 'Arab'})`
+                  : ''
+              }</p>
               <p class="text-[10px] text-inkMuted truncate">Unit ${safeInt(bookKajian.completed.unitNumber)}: ${escapeHtml(bookKajian.completed.unitTitle)}</p>
-              ${bookKajian.completed.note ? `<p class="text-[10px] text-inkLight mt-0.5">${escapeHtml(bookKajian.completed.note)}</p>` : ''}
+              ${
+                bookKajian.completed.sentenceText
+                  ? `<p class="text-[10px] text-ink/90 line-clamp-2 ${bookKajian.completed.sentenceLang === 'id' ? '' : 'font-arabic text-right'}" ${
+                      bookKajian.completed.sentenceLang === 'id' ? 'dir="ltr"' : 'dir="rtl"'
+                    }>“${escapeHtml(truncateSnippet(bookKajian.completed.sentenceText, 120))}”</p>`
+                  : ''
+              }
+              ${bookKajian.completed.note ? `<p class="text-[10px] text-inkLight">${escapeHtml(bookKajian.completed.note)}</p>` : ''}
             </div>
             <button data-action="open-kajian-marker-page" data-book-id="${curBookEsc}" data-kind="completed" class="shrink-0 px-2.5 py-1 rounded-lg bg-paper border border-hairline text-[10px] font-semibold text-ink">Buka</button>
           </div>
@@ -196,10 +211,21 @@ export function renderToc(): string {
           bookKajian.planned
             ? `
           <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emeraldSoft border border-emeraldDeep/25">
-            <div class="min-w-0">
-              <p class="text-[11px] font-bold text-emeraldDeep">📌 Akan Dibahas • hlm. ${safeInt(bookKajian.planned.bookPage)}</p>
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <p class="text-[11px] font-bold text-emeraldDeep">📌 Akan Dibahas • hlm. ${safeInt(bookKajian.planned.bookPage)}${
+                bookKajian.planned.sentenceIndex
+                  ? ` • Kalimat ke-${safeInt(bookKajian.planned.sentenceIndex)} (${bookKajian.planned.sentenceLang === 'id' ? 'Indo' : 'Arab'})`
+                  : ''
+              }</p>
               <p class="text-[10px] text-inkMuted truncate">Unit ${safeInt(bookKajian.planned.unitNumber)}: ${escapeHtml(bookKajian.planned.unitTitle)}</p>
-              ${bookKajian.planned.note ? `<p class="text-[10px] text-inkLight mt-0.5">${escapeHtml(bookKajian.planned.note)}</p>` : ''}
+              ${
+                bookKajian.planned.sentenceText
+                  ? `<p class="text-[10px] text-ink/90 line-clamp-2 ${bookKajian.planned.sentenceLang === 'id' ? '' : 'font-arabic text-right'}" ${
+                      bookKajian.planned.sentenceLang === 'id' ? 'dir="ltr"' : 'dir="rtl"'
+                    }>“${escapeHtml(truncateSnippet(bookKajian.planned.sentenceText, 120))}”</p>`
+                  : ''
+              }
+              ${bookKajian.planned.note ? `<p class="text-[10px] text-inkLight">${escapeHtml(bookKajian.planned.note)}</p>` : ''}
             </div>
             <button data-action="open-kajian-marker-page" data-book-id="${curBookEsc}" data-kind="planned" class="shrink-0 px-2.5 py-1 rounded-lg bg-emeraldDeep text-white text-[10px] font-semibold">Buka</button>
           </div>

@@ -11,7 +11,7 @@ import {
   fetchRemoteVersionManifest,
   installOtaBundle
 } from '../services/updaterService';
-import { toArabicDigits } from '../utils/formatters';
+import { toArabicDigits, truncateSnippet } from '../utils/formatters';
 import type {
   AdminManagedUser,
   BookData,
@@ -21,6 +21,7 @@ import type {
   CurrentUser,
   FlaggedQuestionItem,
   KajianMarkerKind,
+  KajianSentenceLang,
   LeaderboardEntry,
   LibraryCatalog,
   ReaderFont,
@@ -35,7 +36,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.9';
+export const APP_VERSION = '2.1.10';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 
 export const FLAG_REASONS = [
@@ -134,8 +135,13 @@ export interface AppState {
   lockedMaterials: Set<string>;
   lockedQuizzes: Set<string>;
   kajianMarkers: Record<string, BookKajianMarkers>;
+  kajianSelectionKind: KajianMarkerKind | null;
   kajianEditorKind: KajianMarkerKind | null;
   kajianDraftNote: string;
+  kajianDraftSentenceIdx: number | null;
+  kajianDraftSentenceLang: KajianSentenceLang;
+  kajianDraftSentenceText: string;
+  pendingScrollSentence: { lang: KajianSentenceLang; index: number } | null;
   copiedKajianBookId: string | null;
   copiedAccessConfig: boolean;
   currentUser: CurrentUser | null;
@@ -222,8 +228,13 @@ export const state: AppState = {
   lockedMaterials: new Set(saved?.lockedMaterials || []),
   lockedQuizzes: new Set(saved?.lockedQuizzes || []),
   kajianMarkers: saved?.kajianMarkers || {},
+  kajianSelectionKind: null,
   kajianEditorKind: null,
   kajianDraftNote: '',
+  kajianDraftSentenceIdx: null,
+  kajianDraftSentenceLang: 'ar',
+  kajianDraftSentenceText: '',
+  pendingScrollSentence: null,
   copiedKajianBookId: null,
   copiedAccessConfig: false,
   currentUser: hasStoredToken ? (saved?.currentUser || null) : null,
@@ -270,6 +281,18 @@ export function subscribe(fn: Listener): () => void {
 
 export function notifyRender(scrollTop = false): void {
   listeners.forEach((fn) => fn());
+  const pending = state.pendingScrollSentence;
+  if (pending && state.screen === 'reader') {
+    const el = document.getElementById(`kajian-sentence-${pending.lang}-${pending.index}`);
+    if (el) {
+      state.pendingScrollSentence = null;
+      requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      return;
+    }
+    state.pendingScrollSentence = null;
+  }
   if (scrollTop) {
     const main = document.getElementById('appMain');
     if (main) main.scrollTop = 0;
@@ -787,7 +810,11 @@ export async function demoteSuperAdminWithCloud(): Promise<void> {
   state.adminUsersError = '';
   state.resetTargetUser = null;
   state.resetNewPassword = '';
+  state.kajianSelectionKind = null;
   state.kajianEditorKind = null;
+  state.kajianDraftSentenceIdx = null;
+  state.kajianDraftSentenceText = '';
+  state.pendingScrollSentence = null;
   if (state.currentUser) {
     state.currentUser.isAdmin = false;
     if (state.currentUser.role === 'admin') {
@@ -838,6 +865,11 @@ export function handleSessionExpiredOn401(
   state.expandedLeaderboardUser = null;
   state.adminUsers = [];
   state.adminUsersError = '';
+  state.kajianSelectionKind = null;
+  state.kajianEditorKind = null;
+  state.kajianDraftSentenceIdx = null;
+  state.kajianDraftSentenceText = '';
+  state.pendingScrollSentence = null;
   state.resetTargetUser = null;
   state.resetNewPassword = '';
   state.resetPasswordMessage = '';
@@ -864,6 +896,11 @@ export function logoutWithCloud(): void {
   state.expandedLeaderboardUser = null;
   state.adminUsers = [];
   state.adminUsersError = '';
+  state.kajianSelectionKind = null;
+  state.kajianEditorKind = null;
+  state.kajianDraftSentenceIdx = null;
+  state.kajianDraftSentenceText = '';
+  state.pendingScrollSentence = null;
   state.resetTargetUser = null;
   state.resetNewPassword = '';
   state.resetPasswordMessage = '';
@@ -1191,7 +1228,17 @@ export async function runAppUpdate(): Promise<void> {
   notifyRender();
 }
 
-export function saveKajianMarkerOnCurrentPage(kind: KajianMarkerKind, note: string): void {
+export interface KajianSentenceSelection {
+  sentenceIndex?: number | null;
+  sentenceLang?: KajianSentenceLang;
+  sentenceText?: string;
+}
+
+export function saveKajianMarkerOnCurrentPage(
+  kind: KajianMarkerKind,
+  note: string,
+  sentence?: KajianSentenceSelection
+): void {
   if (!state.isSuperAdmin) return;
   const u = curUnit();
   if (!u) return;
@@ -1201,26 +1248,38 @@ export function saveKajianMarkerOnCurrentPage(kind: KajianMarkerKind, note: stri
     .reverse()
     .find((s) => s.book_page <= page.book_page);
   const existing = state.kajianMarkers[state.currentBookId] || {};
+  const hasSentence = typeof sentence?.sentenceIndex === 'number' && sentence.sentenceIndex >= 1;
+  const entry = {
+    unitId: u.unit_id,
+    unitNumber: u.unit_number,
+    unitTitle: u.title_id,
+    unitTitleAr: u.title_ar,
+    subtopicTitle: sub?.title_id || '',
+    bookPage: page.book_page,
+    pageIdx: state.currentPageIdx,
+    ...(hasSentence
+      ? {
+          sentenceIndex: Math.trunc(sentence!.sentenceIndex!),
+          sentenceLang: (sentence?.sentenceLang === 'id' ? 'id' : 'ar') as KajianSentenceLang,
+          sentenceText: truncateSnippet(sentence?.sentenceText || '', 300)
+        }
+      : {}),
+    note: note.trim(),
+    updatedAt: new Date().toISOString().slice(0, 10),
+    updatedBy: state.currentUser?.name || 'Super Admin'
+  };
   state.kajianMarkers = {
     ...state.kajianMarkers,
     [state.currentBookId]: {
       ...existing,
-      [kind]: {
-        unitId: u.unit_id,
-        unitNumber: u.unit_number,
-        unitTitle: u.title_id,
-        unitTitleAr: u.title_ar,
-        subtopicTitle: sub?.title_id || '',
-        bookPage: page.book_page,
-        pageIdx: state.currentPageIdx,
-        note: note.trim(),
-        updatedAt: new Date().toISOString().slice(0, 10),
-        updatedBy: state.currentUser?.name || 'Super Admin'
-      }
+      [kind]: entry
     }
   };
+  state.kajianSelectionKind = null;
   state.kajianEditorKind = null;
   state.kajianDraftNote = '';
+  state.kajianDraftSentenceIdx = null;
+  state.kajianDraftSentenceText = '';
   saveState();
   void syncAccessConfigToCloud();
   notifyRender();
@@ -1239,8 +1298,11 @@ export function clearKajianMarker(bookId: string, kind: KajianMarkerKind): void 
     nextAll[bookId] = nextBook;
   }
   state.kajianMarkers = nextAll;
+  state.kajianSelectionKind = null;
   state.kajianEditorKind = null;
   state.kajianDraftNote = '';
+  state.kajianDraftSentenceIdx = null;
+  state.kajianDraftSentenceText = '';
   saveState();
   void syncAccessConfigToCloud();
   notifyRender();
@@ -1263,6 +1325,11 @@ export function buildKajianWhatsAppText(bookId: string): string {
     const c = markers.completed;
     lines.push('🏁 *Batas Selesai Kajian:*');
     lines.push(`• Halaman *${c.bookPage}* (ص ${toArabicDigits(c.bookPage)})`);
+    if (c.sentenceIndex && c.sentenceIndex >= 1) {
+      const langLbl = c.sentenceLang === 'id' ? 'Terjemahan Indonesia' : 'Teks Arab';
+      lines.push(`• Posisi: Kalimat ke-${c.sentenceIndex} (${langLbl})`);
+      if (c.sentenceText) lines.push(`• Kalimat: "${truncateSnippet(c.sentenceText, 180)}"`);
+    }
     lines.push(`• Unit ${c.unitNumber}: ${c.unitTitle}`);
     if (c.subtopicTitle) lines.push(`• Sub-bab: ${c.subtopicTitle}`);
     if (c.note) lines.push(`• Catatan: ${c.note}`);
@@ -1273,6 +1340,11 @@ export function buildKajianWhatsAppText(bookId: string): string {
     const p = markers.planned;
     lines.push('📌 *Akan Dibahas di Kajian:*');
     lines.push(`• Halaman *${p.bookPage}* (ص ${toArabicDigits(p.bookPage)})`);
+    if (p.sentenceIndex && p.sentenceIndex >= 1) {
+      const langLbl = p.sentenceLang === 'id' ? 'Terjemahan Indonesia' : 'Teks Arab';
+      lines.push(`• Posisi: Kalimat ke-${p.sentenceIndex} (${langLbl})`);
+      if (p.sentenceText) lines.push(`• Kalimat: "${truncateSnippet(p.sentenceText, 180)}"`);
+    }
     lines.push(`• Unit ${p.unitNumber}: ${p.unitTitle}`);
     if (p.subtopicTitle) lines.push(`• Sub-bab: ${p.subtopicTitle}`);
     if (p.note) lines.push(`• Catatan: ${p.note}`);
@@ -1283,7 +1355,7 @@ export function buildKajianWhatsAppText(bookId: string): string {
     lines.push('Belum ada halaman kajian yang ditandai untuk kitab ini.');
     lines.push('');
   }
-  lines.push('_Silakan buka halaman tersebut di aplikasi Mudzakaroh Maktabah Imam Syatiby._');
+  lines.push('_Silakan buka posisi tersebut di aplikasi Mudzakaroh Maktabah Imam Syatiby._');
   return lines.join('\n');
 }
 

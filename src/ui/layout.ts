@@ -85,7 +85,7 @@ import {
   isQuizLocked,
   state
 } from '../state/store';
-import { escapeHtml, safeInt } from '../utils/formatters';
+import { escapeHtml, safeInt, truncateSnippet } from '../utils/formatters';
 import { renderLibrary } from './libraryView';
 import { renderLoginScreen } from './loginView';
 import { renderProgress } from './progressView';
@@ -275,6 +275,8 @@ export function renderAdminModal(): void {
     const page = u?.pages[state.currentPageIdx] || u?.pages[0];
     const existing = state.kajianMarkers[state.currentBookId]?.[kind];
     const samePage = Boolean(existing && u && page && existing.unitId === u.unit_id && existing.bookPage === page.book_page);
+    const hasSentence = Boolean(state.kajianDraftSentenceIdx && state.kajianDraftSentenceIdx >= 1);
+    const langLabel = state.kajianDraftSentenceLang === 'id' ? 'Terjemahan Indonesia' : 'Teks Arab';
     host.innerHTML = `
       <div class="absolute inset-0 bg-black/50 z-30 flex items-center justify-center p-5">
         <div class="w-full max-w-[340px] bg-paper border border-hairline rounded-2xl p-4 space-y-3 shadow-xl">
@@ -288,6 +290,24 @@ export function renderAdminModal(): void {
           <p class="text-xs text-inkMuted leading-relaxed">
             Halaman Kitab <strong>${page ? safeInt(page.book_page) : '-'}</strong> • Unit ${u ? safeInt(u.unit_number) : '-'}: ${escapeHtml(u?.title_id || '')}
           </p>
+          ${
+            hasSentence
+              ? `
+            <div class="p-2.5 rounded-xl bg-ivory border border-hairline space-y-1">
+              <p class="text-[10px] font-bold text-emeraldDeep">
+                Kalimat ke-${safeInt(state.kajianDraftSentenceIdx)} (${langLabel})
+              </p>
+              ${
+                state.kajianDraftSentenceText
+                  ? `<p class="text-xs text-ink leading-snug ${state.kajianDraftSentenceLang === 'ar' ? 'font-arabic text-right' : ''}" ${
+                      state.kajianDraftSentenceLang === 'ar' ? 'dir="rtl"' : 'dir="ltr"'
+                    }>“${escapeHtml(truncateSnippet(state.kajianDraftSentenceText, 180))}”</p>`
+                  : ''
+              }
+            </div>
+          `
+              : `<p class="text-[11px] font-medium text-inkLight bg-ivory border border-hairline rounded-xl px-2.5 py-1.5">Posisi: Seluruh Halaman ${page ? safeInt(page.book_page) : '-'}</p>`
+          }
           <div>
             <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Catatan Kajian (Opsional)</label>
             <input type="text" value="${escapeHtml(state.kajianDraftNote)}" data-input-action="kajian-draft-note" data-enter-action="save-kajian-marker" placeholder="${

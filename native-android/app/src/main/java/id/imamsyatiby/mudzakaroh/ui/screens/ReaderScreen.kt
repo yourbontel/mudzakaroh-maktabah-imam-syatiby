@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -27,24 +28,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.imamsyatiby.mudzakaroh.model.ArabicFontChoice
+import id.imamsyatiby.mudzakaroh.model.KajianMarkerEntry
 import id.imamsyatiby.mudzakaroh.model.KajianMarkerKind
 import id.imamsyatiby.mudzakaroh.model.ReaderMode
 import id.imamsyatiby.mudzakaroh.ui.components.EditorialCard
 import id.imamsyatiby.mudzakaroh.ui.components.ThemeSwitcherPill
 import id.imamsyatiby.mudzakaroh.ui.theme.ArabicFonts
+import id.imamsyatiby.mudzakaroh.ui.theme.EditorialPalette
 import id.imamsyatiby.mudzakaroh.ui.theme.LocalEditorialPalette
 import id.imamsyatiby.mudzakaroh.util.ArabicFormatter
 import id.imamsyatiby.mudzakaroh.viewmodel.MainUiState
 import id.imamsyatiby.mudzakaroh.viewmodel.MainViewModel
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun ReaderScreen(
@@ -63,8 +74,40 @@ fun ReaderScreen(
     }
 
     val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+    var scrollRootY by remember { mutableFloatStateOf(0f) }
+    var hasScrollRoot by remember { mutableStateOf(false) }
+    val sentenceYPositions = remember(
+        unit.unitId,
+        page.bookPage,
+        state.readerMode,
+        state.arabicFontSize,
+        state.arabicFont,
+        state.showHarakat,
+        state.kajianSelectionKind
+    ) { mutableStateMapOf<String, Float>() }
+
     LaunchedEffect(state.currentUnitId, state.currentPageIdx) {
-        scrollState.scrollTo(0)
+        val pending = state.pendingScrollSentence
+        val visibleForPending = pending != null && when (state.readerMode) {
+            ReaderMode.BILINGUAL -> true
+            ReaderMode.ARABIC -> pending.lang == "ar"
+            ReaderMode.INDONESIAN -> pending.lang == "id"
+        }
+        if (!visibleForPending) {
+            scrollState.scrollTo(0)
+            if (pending != null) vm.consumePendingScrollSentence()
+        }
+    }
+
+    val pendingTarget = state.pendingScrollSentence
+    val pendingTargetKey = pendingTarget?.let { "${it.lang}:${it.index}" }
+    val pendingTargetY = if (pendingTargetKey != null) sentenceYPositions[pendingTargetKey] else null
+    LaunchedEffect(pendingTargetKey, pendingTargetY) {
+        if (pendingTarget != null && pendingTargetY != null) {
+            scrollState.animateScrollTo((pendingTargetY - 120f).roundToInt().coerceAtLeast(0))
+            vm.consumePendingScrollSentence()
+        }
     }
 
     val bookmarked = state.bookmarks.containsKey(vm.bmKey(state.currentBookId, unit.unitId, page.bookPage))
@@ -74,16 +117,38 @@ fun ReaderScreen(
     val isPlannedHere = bookKajian?.planned?.let { it.unitId == unit.unitId && it.bookPage == page.bookPage } == true
     val isCompletedHere = bookKajian?.completed?.let { it.unitId == unit.unitId && it.bookPage == page.bookPage } == true
     val hasAnyKajian = bookKajian?.planned != null || bookKajian?.completed != null
+    val plannedArIdx = if (isPlannedHere && bookKajian?.planned?.sentenceLang != "id") bookKajian?.planned?.sentenceIndex else null
+    val plannedIdIdx = if (isPlannedHere && bookKajian?.planned?.sentenceLang == "id") bookKajian?.planned?.sentenceIndex else null
+    val completedArIdx = if (isCompletedHere && bookKajian?.completed?.sentenceLang != "id") bookKajian?.completed?.sentenceIndex else null
+    val completedIdIdx = if (isCompletedHere && bookKajian?.completed?.sentenceLang == "id") bookKajian?.completed?.sentenceIndex else null
+    val isSelectingKajian = isAdmin && state.kajianSelectionKind != null
+
     var editingKajianKind by remember { mutableStateOf<KajianMarkerKind?>(null) }
+    LaunchedEffect(state.kajianSelectionKind) {
+        if (state.kajianSelectionKind == null) {
+            editingKajianKind = null
+        }
+    }
     var draftKajianNote by remember { mutableStateOf("") }
+    var draftSentenceIdx by remember { mutableStateOf<Int?>(null) }
+    var draftSentenceLang by remember { mutableStateOf("ar") }
+    var draftSentenceText by remember { mutableStateOf("") }
     val arabicFont = ArabicFonts.resolve(state.arabicFont)
-    val parsedArabic = ArabicFormatter.parseArabicPage(page.textAr, state.showHarakat)
-    val parsedIndo = ArabicFormatter.parseIndonesianPage(page.textId)
+    val parsedArabic = remember(page.textAr, state.showHarakat) {
+        ArabicFormatter.parseKitabPage(page.textAr, "ar", state.showHarakat)
+    }
+    val parsedIndo = remember(page.textId) {
+        ArabicFormatter.parseKitabPage(page.textId, "id", true)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bgApp)
+            .onGloballyPositioned {
+                scrollRootY = it.positionInRoot().y
+                hasScrollRoot = true
+            }
             .verticalScroll(scrollState)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -296,149 +361,194 @@ fun ReaderScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (isPlannedHere && bookKajian?.planned != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(p.accentSoft)
-                                    .border(1.dp, p.accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Rounded.Event, contentDescription = null, tint = p.accentText, modifier = Modifier.size(14.dp))
-                                        Text("Akan Dibahas di Kajian", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                            KajianBannerCard(
+                                marker = bookKajian.planned,
+                                kind = KajianMarkerKind.PLANNED,
+                                readerMode = state.readerMode,
+                                p = p,
+                                onScrollToSentence = { lang, idx ->
+                                    val targetY = sentenceYPositions["$lang:$idx"]
+                                    if (targetY != null) {
+                                        coroutineScope.launch {
+                                            scrollState.animateScrollTo((targetY - 120f).roundToInt().coerceAtLeast(0))
+                                        }
                                     }
-                                    if (bookKajian.planned.note.isNotBlank()) {
-                                        Text(bookKajian.planned.note, fontSize = 11.sp, color = p.textMuted)
-                                    }
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = p.accent,
-                                    modifier = Modifier.clickable { vm.shareKajianToWhatsApp(state.currentBookId) }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Share, contentDescription = "Share WA", tint = Color.White, modifier = Modifier.size(13.dp))
-                                        Text("WA", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                                    }
-                                }
-                            }
+                                },
+                                onViewInBilingual = { lang, idx -> vm.viewKajianInBilingual(lang, idx) },
+                                onShareWa = { vm.shareKajianToWhatsApp(state.currentBookId) }
+                            )
                         }
 
                         if (isCompletedHere && bookKajian?.completed != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(p.goldSoft)
-                                    .border(1.dp, p.gold.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Rounded.Flag, contentDescription = null, tint = p.gold, modifier = Modifier.size(14.dp))
-                                        Text("Batas Selesai Kajian", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                            KajianBannerCard(
+                                marker = bookKajian.completed,
+                                kind = KajianMarkerKind.COMPLETED,
+                                readerMode = state.readerMode,
+                                p = p,
+                                onScrollToSentence = { lang, idx ->
+                                    val targetY = sentenceYPositions["$lang:$idx"]
+                                    if (targetY != null) {
+                                        coroutineScope.launch {
+                                            scrollState.animateScrollTo((targetY - 120f).roundToInt().coerceAtLeast(0))
+                                        }
                                     }
-                                    if (bookKajian.completed.note.isNotBlank()) {
-                                        Text(bookKajian.completed.note, fontSize = 11.sp, color = p.textMuted)
-                                    }
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = p.accent,
-                                    modifier = Modifier.clickable { vm.shareKajianToWhatsApp(state.currentBookId) }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Share, contentDescription = "Share WA", tint = Color.White, modifier = Modifier.size(13.dp))
-                                        Text("WA", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                                    }
-                                }
-                            }
+                                },
+                                onViewInBilingual = { lang, idx -> vm.viewKajianInBilingual(lang, idx) },
+                                onShareWa = { vm.shareKajianToWhatsApp(state.currentBookId) }
+                            )
                         }
 
                         if (isAdmin) {
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isPlannedHere) p.accent else p.bgCard,
-                                    border = BorderStroke(1.dp, if (isPlannedHere) p.accent else p.border),
-                                    modifier = Modifier.clickable {
-                                        draftKajianNote = if (isPlannedHere) bookKajian?.planned?.note.orEmpty() else ""
-                                        editingKajianKind = KajianMarkerKind.PLANNED
-                                    }
+                            val activeSelection = state.kajianSelectionKind
+                            if (activeSelection != null) {
+                                val isSelPlanned = activeSelection == KajianMarkerKind.PLANNED
+                                val isSamePageForSel = if (isSelPlanned) isPlannedHere else isCompletedHere
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(p.accentSoft)
+                                        .border(1.dp, p.accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Text(
+                                        "Mode Pilih Kalimat • ${if (isSelPlanned) "Akan Dibahas" else "Batas Selesai"}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = p.accentText
+                                    )
+                                    Text(
+                                        "Ketuk kalimat mana saja pada teks di bawah ini, atau tandai seluruh halaman.",
+                                        fontSize = 10.sp,
+                                        color = p.textMuted
+                                    )
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Rounded.Event, contentDescription = null, tint = if (isPlannedHere) Color.White else p.accentText, modifier = Modifier.size(13.dp))
-                                        Text(
-                                            if (isPlannedHere) "Edit Akan Dibahas" else "Tandai Akan Dibahas",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (isPlannedHere) Color.White else p.textMain
-                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = p.accent,
+                                            modifier = Modifier.clickable {
+                                                val existing = if (isSelPlanned) bookKajian?.planned else bookKajian?.completed
+                                                draftKajianNote = if (isSamePageForSel) existing?.note.orEmpty() else ""
+                                                draftSentenceIdx = null
+                                                draftSentenceLang = "ar"
+                                                draftSentenceText = ""
+                                                editingKajianKind = activeSelection
+                                            }
+                                        ) {
+                                            Text(
+                                                "Tandai Seluruh Halaman",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                        if (isSamePageForSel) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = p.bgCard,
+                                                border = BorderStroke(1.dp, p.errorText.copy(alpha = 0.45f)),
+                                                modifier = Modifier.clickable {
+                                                    vm.clearKajianMarker(state.currentBookId, activeSelection)
+                                                }
+                                            ) {
+                                                Text(
+                                                    "Hapus Penanda",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = p.errorText,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = p.bgCard,
+                                            border = BorderStroke(1.dp, p.border),
+                                            modifier = Modifier.clickable { vm.cancelKajianSelection() }
+                                        ) {
+                                            Text(
+                                                "Batal",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = p.textMuted,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                            )
+                                        }
                                     }
                                 }
-
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isCompletedHere) p.gold else p.bgCard,
-                                    border = BorderStroke(1.dp, if (isCompletedHere) p.gold else p.border),
-                                    modifier = Modifier.clickable {
-                                        draftKajianNote = if (isCompletedHere) bookKajian?.completed?.note.orEmpty() else ""
-                                        editingKajianKind = KajianMarkerKind.COMPLETED
-                                    }
+                            } else {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Flag, contentDescription = null, tint = if (isCompletedHere) Color.White else p.gold, modifier = Modifier.size(13.dp))
-                                        Text(
-                                            if (isCompletedHere) "Edit Batas Selesai" else "Tandai Batas Selesai",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (isCompletedHere) Color.White else p.textMain
-                                        )
-                                    }
-                                }
-
-                                if (hasAnyKajian) {
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = p.accentSoft,
-                                        border = BorderStroke(1.dp, p.accent.copy(alpha = 0.25f)),
-                                        modifier = Modifier.clickable { vm.shareKajianToWhatsApp(state.currentBookId) }
+                                        color = if (isPlannedHere) p.accent else p.bgCard,
+                                        border = BorderStroke(1.dp, if (isPlannedHere) p.accent else p.border),
+                                        modifier = Modifier.clickable {
+                                            vm.startKajianSelection(KajianMarkerKind.PLANNED)
+                                        }
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Share, contentDescription = null, tint = p.accentText, modifier = Modifier.size(13.dp))
-                                            Text("Share WA", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                                            Icon(Icons.Rounded.Event, contentDescription = null, tint = if (isPlannedHere) Color.White else p.accentText, modifier = Modifier.size(13.dp))
+                                            Text(
+                                                if (isPlannedHere) "Edit Akan Dibahas" else "Tandai Akan Dibahas",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isPlannedHere) Color.White else p.textMain
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isCompletedHere) p.gold else p.bgCard,
+                                        border = BorderStroke(1.dp, if (isCompletedHere) p.gold else p.border),
+                                        modifier = Modifier.clickable {
+                                            vm.startKajianSelection(KajianMarkerKind.COMPLETED)
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Flag, contentDescription = null, tint = if (isCompletedHere) Color.White else p.gold, modifier = Modifier.size(13.dp))
+                                            Text(
+                                                if (isCompletedHere) "Edit Batas Selesai" else "Tandai Batas Selesai",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isCompletedHere) Color.White else p.textMain
+                                            )
+                                        }
+                                    }
+
+                                    if (hasAnyKajian) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = p.accentSoft,
+                                            border = BorderStroke(1.dp, p.accent.copy(alpha = 0.25f)),
+                                            modifier = Modifier.clickable { vm.shareKajianToWhatsApp(state.currentBookId) }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Share, contentDescription = null, tint = p.accentText, modifier = Modifier.size(13.dp))
+                                                Text("Share WA", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                                            }
                                         }
                                     }
                                 }
@@ -448,7 +558,28 @@ fun ReaderScreen(
                     HorizontalDivider(color = p.border)
                 }
 
-                SelectionContainer {
+                val onSentenceTap: (String, Int) -> Unit = { lang, sIdx ->
+                    val activeKind = state.kajianSelectionKind
+                    if (activeKind != null) {
+                        val parsedPage = if (lang == "id") parsedIndo else parsedArabic
+                        val sentence = parsedPage.sentencesByIndex[sIdx]
+                        if (sentence != null) {
+                            val existing = if (activeKind == KajianMarkerKind.PLANNED) bookKajian?.planned else bookKajian?.completed
+                            val sameSentence = existing != null &&
+                                existing.unitId == unit.unitId &&
+                                existing.bookPage == page.bookPage &&
+                                existing.sentenceIndex == sIdx &&
+                                existing.sentenceLang == lang
+                            draftSentenceIdx = sIdx
+                            draftSentenceLang = lang
+                            draftSentenceText = sentence.rawText
+                            draftKajianNote = if (sameSentence) existing?.note.orEmpty() else ""
+                            editingKajianKind = activeKind
+                        }
+                    }
+                }
+
+                val pageBodyContent: @Composable () -> Unit = {
                     Column(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -459,7 +590,7 @@ fun ReaderScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    if (parsedArabic.bodyParagraphs.isEmpty() && parsedArabic.footnotes.isEmpty()) {
+                                    if (parsedArabic.bodyBlocks.isEmpty() && parsedArabic.footnoteBlocks.isEmpty()) {
                                         Text(
                                             "Halaman pemisah kitab (kosong pada cetakan asli).",
                                             fontSize = 12.sp,
@@ -469,28 +600,47 @@ fun ReaderScreen(
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
                                         )
                                     } else {
-                                        parsedArabic.bodyParagraphs.forEach { para ->
-                                            Text(
-                                                text = ArabicFormatter.highlightQuranVerses(para.text, p.quran),
+                                        parsedArabic.bodyBlocks.forEach { block ->
+                                            KitabSentenceBlockText(
+                                                block = block,
+                                                lang = "ar",
+                                                plannedSentenceIdx = plannedArIdx,
+                                                completedSentenceIdx = completedArIdx,
+                                                isSelecting = isSelectingKajian,
                                                 fontFamily = arabicFont,
-                                                fontSize = if (para.isHeading) (state.arabicFontSize + 1).sp else state.arabicFontSize.sp,
-                                                fontWeight = if (para.isHeading) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (para.isHeading) p.heading else p.textMain,
+                                                fontSize = if (block.isHeading) (state.arabicFontSize + 1).sp else state.arabicFontSize.sp,
+                                                fontWeight = if (block.isHeading) FontWeight.Bold else FontWeight.Normal,
+                                                textColor = if (block.isHeading) p.heading else p.textMain,
                                                 lineHeight = (state.arabicFontSize * 2.05f).sp,
-                                                modifier = Modifier.fillMaxWidth()
+                                                p = p,
+                                                scrollRootY = scrollRootY,
+                                                hasScrollRoot = hasScrollRoot,
+                                                getScrollValue = { scrollState.value },
+                                                onReportSentenceY = { sIdx, yPos -> sentenceYPositions["ar:$sIdx"] = yPos },
+                                                onSelectSentence = { sIdx -> onSentenceTap("ar", sIdx) }
                                             )
                                         }
-                                        if (parsedArabic.footnotes.isNotEmpty()) {
+                                        if (parsedArabic.footnoteBlocks.isNotEmpty()) {
                                             HorizontalDivider(color = p.border)
                                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                parsedArabic.footnotes.forEach { foot ->
-                                                    Text(
-                                                        text = ArabicFormatter.highlightQuranVerses(foot, p.quran),
+                                                parsedArabic.footnoteBlocks.forEach { footBlock ->
+                                                    KitabSentenceBlockText(
+                                                        block = footBlock,
+                                                        lang = "ar",
+                                                        plannedSentenceIdx = plannedArIdx,
+                                                        completedSentenceIdx = completedArIdx,
+                                                        isSelecting = isSelectingKajian,
                                                         fontFamily = arabicFont,
                                                         fontSize = (state.arabicFontSize * 0.76f).sp,
-                                                        color = p.textMuted,
+                                                        fontWeight = FontWeight.Normal,
+                                                        textColor = p.textMuted,
                                                         lineHeight = (state.arabicFontSize * 1.45f).sp,
-                                                        modifier = Modifier.fillMaxWidth()
+                                                        p = p,
+                                                        scrollRootY = scrollRootY,
+                                                        hasScrollRoot = hasScrollRoot,
+                                                        getScrollValue = { scrollState.value },
+                                                        onReportSentenceY = { sIdx, yPos -> sentenceYPositions["ar:$sIdx"] = yPos },
+                                                        onSelectSentence = { sIdx -> onSentenceTap("ar", sIdx) }
                                                     )
                                                 }
                                             }
@@ -507,8 +657,9 @@ fun ReaderScreen(
 
                         if (state.readerMode != ReaderMode.ARABIC) {
                             val idSize = (state.arabicFontSize * 0.72f).coerceAtLeast(14f)
+                            val allIndoBlocks = parsedIndo.bodyBlocks + parsedIndo.footnoteBlocks
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (parsedIndo.isEmpty()) {
+                                if (allIndoBlocks.isEmpty()) {
                                     Text(
                                         "Halaman pemisah kitab (kosong pada cetakan asli).",
                                         fontSize = 12.sp,
@@ -518,18 +669,37 @@ fun ReaderScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 } else {
-                                    parsedIndo.forEach { para ->
-                                        Text(
-                                            text = para.text,
-                                            fontSize = if (para.isHeading) (idSize + 1f).sp else idSize.sp,
-                                            fontWeight = if (para.isHeading) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (para.isHeading) p.heading else p.textMain,
-                                            lineHeight = (idSize * 1.65f).sp
+                                    allIndoBlocks.forEach { block ->
+                                        KitabSentenceBlockText(
+                                            block = block,
+                                            lang = "id",
+                                            plannedSentenceIdx = plannedIdIdx,
+                                            completedSentenceIdx = completedIdIdx,
+                                            isSelecting = isSelectingKajian,
+                                            fontFamily = null,
+                                            fontSize = if (block.isHeading) (idSize + 1f).sp else idSize.sp,
+                                            fontWeight = if (block.isHeading) FontWeight.Bold else FontWeight.Normal,
+                                            textColor = if (block.isHeading) p.heading else p.textMain,
+                                            lineHeight = (idSize * 1.65f).sp,
+                                            p = p,
+                                            scrollRootY = scrollRootY,
+                                            hasScrollRoot = hasScrollRoot,
+                                            getScrollValue = { scrollState.value },
+                                            onReportSentenceY = { sIdx, yPos -> sentenceYPositions["id:$sIdx"] = yPos },
+                                            onSelectSentence = { sIdx -> onSentenceTap("id", sIdx) }
                                         )
                                     }
                                 }
                             }
                         }
+                    }
+                }
+
+                if (isSelectingKajian) {
+                    pageBodyContent()
+                } else {
+                    SelectionContainer {
+                        pageBodyContent()
                     }
                 }
             }
@@ -592,6 +762,8 @@ fun ReaderScreen(
     editingKajianKind?.let { kind ->
         val isPlanned = kind == KajianMarkerKind.PLANNED
         val samePage = if (isPlanned) isPlannedHere else isCompletedHere
+        val hasSentence = draftSentenceIdx != null && (draftSentenceIdx ?: 0) >= 1
+        val langLabel = if (draftSentenceLang == "id") "Terjemahan Indonesia" else "Teks Arab"
         AlertDialog(
             onDismissRequest = { editingKajianKind = null },
             containerColor = p.bgCard,
@@ -610,13 +782,51 @@ fun ReaderScreen(
                         fontSize = 12.sp,
                         color = p.textMuted
                     )
+                    if (hasSentence) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.bgSubtle)
+                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                "Kalimat ke-${draftSentenceIdx} ($langLabel)",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.accentText
+                            )
+                            if (draftSentenceText.isNotBlank()) {
+                                val isId = draftSentenceLang == "id"
+                                CompositionLocalProvider(LocalLayoutDirection provides if (isId) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+                                    Text(
+                                        "“${ArabicFormatter.truncateSnippet(draftSentenceText, 180)}”",
+                                        fontFamily = if (isId) null else ArabicFonts.Naskh,
+                                        fontSize = 12.sp,
+                                        color = p.textMain,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "Posisi: Seluruh Halaman ${page.bookPage}",
+                            fontSize = 11.sp,
+                            color = p.textLight
+                        )
+                    }
                     OutlinedTextField(
                         value = draftKajianNote,
                         onValueChange = { draftKajianNote = it },
                         label = { Text("Catatan Kajian (Opsional)", fontSize = 12.sp) },
                         placeholder = {
                             Text(
-                                if (isPlanned) "Contoh: Kajian pekan depan..." else "Contoh: Selesai sampai pembahasan dalil ke-3...",
+                                if (isPlanned) "Contoh: Kajian pekan depan..." else "Contoh: Selesai sampai pembahasan ke-3...",
                                 fontSize = 12.sp
                             )
                         },
@@ -628,7 +838,13 @@ fun ReaderScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        vm.saveKajianMarkerOnCurrentPage(kind, draftKajianNote)
+                        vm.saveKajianMarkerOnCurrentPage(
+                            kind = kind,
+                            note = draftKajianNote,
+                            sentenceIndex = draftSentenceIdx,
+                            sentenceLang = draftSentenceLang,
+                            sentenceText = draftSentenceText
+                        )
                         editingKajianKind = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.accent)
@@ -653,4 +869,240 @@ fun ReaderScreen(
             }
         )
     }
+}
+
+@Composable
+private fun KajianBannerCard(
+    marker: KajianMarkerEntry,
+    kind: KajianMarkerKind,
+    readerMode: ReaderMode,
+    p: EditorialPalette,
+    onScrollToSentence: (String, Int) -> Unit,
+    onViewInBilingual: (String, Int) -> Unit,
+    onShareWa: () -> Unit
+) {
+    val isPlanned = kind == KajianMarkerKind.PLANNED
+    val hasSentence = marker.sentenceIndex != null && marker.sentenceIndex >= 1
+    val lang = if (marker.sentenceLang == "id") "id" else "ar"
+    val langLabel = if (lang == "id") "Indo" else "Arab"
+    val isVisibleHere = when (readerMode) {
+        ReaderMode.BILINGUAL -> true
+        ReaderMode.ARABIC -> lang == "ar"
+        ReaderMode.INDONESIAN -> lang == "id"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isPlanned) p.accentSoft else p.goldSoft)
+            .border(
+                1.dp,
+                if (isPlanned) p.accent.copy(alpha = 0.25f) else p.gold.copy(alpha = 0.4f),
+                RoundedCornerShape(10.dp)
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    if (isPlanned) Icons.Rounded.Event else Icons.Rounded.Flag,
+                    contentDescription = null,
+                    tint = if (isPlanned) p.accentText else p.gold,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    if (isPlanned) "Akan Dibahas di Kajian" else "Batas Selesai Kajian",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isPlanned) p.accentText else p.textMain
+                )
+                if (hasSentence) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = p.bgCard.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, p.border)
+                    ) {
+                        Text(
+                            "Kal. ${marker.sentenceIndex} ($langLabel)",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.textMain,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+            if (marker.sentenceText.isNotBlank()) {
+                val isId = lang == "id"
+                CompositionLocalProvider(LocalLayoutDirection provides if (isId) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+                    Text(
+                        "“${ArabicFormatter.truncateSnippet(marker.sentenceText, 160)}”",
+                        fontFamily = if (isId) null else ArabicFonts.Naskh,
+                        fontSize = 11.sp,
+                        color = p.textMain,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            if (marker.note.isNotBlank()) {
+                Text(marker.note, fontSize = 10.sp, color = p.textMuted)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = p.accent,
+                modifier = Modifier.clickable { onShareWa() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = "Share WA", tint = Color.White, modifier = Modifier.size(13.dp))
+                    Text("WA", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                }
+            }
+            if (hasSentence) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = p.bgCard,
+                    border = BorderStroke(1.dp, p.border),
+                    modifier = Modifier.clickable {
+                        val sIdx = marker.sentenceIndex ?: return@clickable
+                        if (isVisibleHere) onScrollToSentence(lang, sIdx) else onViewInBilingual(lang, sIdx)
+                    }
+                ) {
+                    Text(
+                        if (isVisibleHere) "Ke Kalimat" else "Dwibahasa",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.accentText,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KitabSentenceBlockText(
+    block: ArabicFormatter.ParsedKitabBlock,
+    lang: String,
+    plannedSentenceIdx: Int?,
+    completedSentenceIdx: Int?,
+    isSelecting: Boolean,
+    fontFamily: FontFamily?,
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    textColor: Color,
+    lineHeight: TextUnit,
+    p: EditorialPalette,
+    scrollRootY: Float,
+    hasScrollRoot: Boolean,
+    getScrollValue: () -> Int,
+    onReportSentenceY: (Int, Float) -> Unit,
+    onSelectSentence: (Int) -> Unit
+) {
+    val built = remember(
+        block,
+        lang,
+        plannedSentenceIdx,
+        completedSentenceIdx,
+        isSelecting,
+        p
+    ) {
+        ArabicFormatter.buildBlockAnnotated(
+            block = block,
+            lang = lang,
+            plannedSentenceIdx = plannedSentenceIdx,
+            completedSentenceIdx = completedSentenceIdx,
+            isSelecting = isSelecting,
+            quranColor = p.quran,
+            accentColor = p.accent,
+            accentSoftColor = p.accentSoft,
+            goldColor = p.gold,
+            goldSoftColor = p.goldSoft,
+            subtleBgColor = p.bgSubtle,
+            mutedTextColor = p.textMuted
+        )
+    }
+
+    var blockTopInRoot by remember { mutableFloatStateOf(0f) }
+    var hasBlockPos by remember { mutableStateOf(false) }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+
+    LaunchedEffect(hasScrollRoot, hasBlockPos, blockTopInRoot, scrollRootY, textLayout, built) {
+        if (!hasScrollRoot || !hasBlockPos) return@LaunchedEffect
+        val lr = textLayout ?: return@LaunchedEffect
+        val curScroll = getScrollValue()
+        built.sentenceCharOffsets.forEach { (sIdx, charOffset) ->
+            if (charOffset in 0 until built.annotated.length) {
+                val box = lr.getBoundingBox(charOffset)
+                val contentY = (blockTopInRoot - scrollRootY) + curScroll + box.top
+                onReportSentenceY(sIdx, contentY)
+            }
+        }
+    }
+
+    Text(
+        text = built.annotated,
+        fontFamily = fontFamily,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        color = textColor,
+        lineHeight = lineHeight,
+        onTextLayout = { textLayout = it },
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned {
+                blockTopInRoot = it.positionInRoot().y
+                hasBlockPos = true
+            }
+            .then(
+                if (isSelecting) {
+                    Modifier.pointerInput(isSelecting, built.annotated) {
+                        detectTapGestures { offset ->
+                            val lr = textLayout ?: return@detectTapGestures
+                            val len = built.annotated.length
+                            if (len <= 0) return@detectTapGestures
+                            val safePos = lr.getOffsetForPosition(offset).coerceIn(0, len - 1)
+                            val hit = built.annotated
+                                .getStringAnnotations(
+                                    ArabicFormatter.SENTENCE_ANNOTATION_TAG,
+                                    safePos,
+                                    (safePos + 1).coerceAtMost(len)
+                                )
+                                .firstOrNull()
+                                ?: built.annotated
+                                    .getStringAnnotations(
+                                        ArabicFormatter.SENTENCE_ANNOTATION_TAG,
+                                        (safePos - 1).coerceAtLeast(0),
+                                        (safePos + 2).coerceAtMost(len)
+                                    )
+                                    .firstOrNull()
+                            val hitIdx = hit?.item?.toIntOrNull()
+                            if (hitIdx != null) {
+                                onSelectSentence(hitIdx)
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+    )
 }

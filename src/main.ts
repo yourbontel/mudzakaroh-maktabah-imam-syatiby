@@ -34,8 +34,16 @@ import {
   syncProgressNow,
   uKey
 } from './state/store';
-import type { KajianMarkerKind, ReaderFont, ReaderMode, ReaderTheme, ScreenName } from './types/library';
+import type {
+  KajianMarkerKind,
+  KajianSentenceLang,
+  ReaderFont,
+  ReaderMode,
+  ReaderTheme,
+  ScreenName
+} from './types/library';
 import { renderApp, renderMainAndIcons } from './ui/layout';
+import { parseKitabPage } from './utils/formatters';
 
 function updateClock(): void {
   const el = document.getElementById('androidClock');
@@ -78,6 +86,8 @@ function switchScreen(scr: ScreenName): void {
     state.screen = scr;
   }
   state.confirmReset = false;
+  state.kajianSelectionKind = null;
+  state.kajianEditorKind = null;
   notifyRender(true);
   if (state.screen === 'library' || state.screen === 'toc' || state.screen === 'progress') {
     void refreshAccessConfig();
@@ -108,6 +118,8 @@ function toggleModule(modId: string): void {
 
 function openUnitReader(unitId: string, pageIdx = 0): void {
   if (isMaterialLocked(state.currentBookId, unitId)) return;
+  state.kajianSelectionKind = null;
+  state.kajianEditorKind = null;
   state.currentUnitId = unitId;
   const u = curUnit();
   state.currentPageIdx = Math.max(0, Math.min(pageIdx, (u?.pages.length || 1) - 1));
@@ -118,6 +130,8 @@ function openUnitReader(unitId: string, pageIdx = 0): void {
 
 function openUnitQuiz(unitId: string): void {
   if (isQuizLocked(state.currentBookId, unitId)) return;
+  state.kajianSelectionKind = null;
+  state.kajianEditorKind = null;
   state.currentUnitId = unitId;
   state.screen = 'quiz';
   saveState();
@@ -129,6 +143,8 @@ function jumpToBookPage(bp: number): void {
   if (!u) return;
   const idx = u.pages.findIndex((p) => p.book_page >= bp);
   if (idx !== -1) {
+    state.kajianSelectionKind = null;
+    state.kajianEditorKind = null;
     state.currentPageIdx = idx;
     saveState();
     notifyRender(true);
@@ -140,6 +156,8 @@ function changePage(delta: number): void {
   if (!u) return;
   const next = state.currentPageIdx + delta;
   if (next >= 0 && next < u.pages.length) {
+    state.kajianSelectionKind = null;
+    state.kajianEditorKind = null;
     state.currentPageIdx = next;
     saveState();
     notifyRender(true);
@@ -339,11 +357,58 @@ function closeAdminModal(): void {
 
 function openKajianEditor(kind: KajianMarkerKind): void {
   if (!state.isSuperAdmin) return;
+  state.kajianSelectionKind = kind;
+  state.kajianEditorKind = null;
+  state.kajianDraftSentenceIdx = null;
+  state.kajianDraftSentenceText = '';
+  notifyRender();
+}
+
+function cancelKajianSelection(): void {
+  state.kajianSelectionKind = null;
+  state.kajianEditorKind = null;
+  state.kajianDraftNote = '';
+  state.kajianDraftSentenceIdx = null;
+  state.kajianDraftSentenceText = '';
+  notifyRender();
+}
+
+function selectKajianSentence(sentenceIdx: number, sentenceLang: KajianSentenceLang): void {
+  if (!state.isSuperAdmin || !state.kajianSelectionKind || sentenceIdx < 1) return;
   const u = curUnit();
   const page = u?.pages[state.currentPageIdx] || u?.pages[0];
+  if (!u || !page) return;
+  const parsed = parseKitabPage(sentenceLang === 'id' ? page.text_id : page.text_ar, sentenceLang, true);
+  const sentence = parsed.sentencesByIndex.get(sentenceIdx);
+  if (!sentence) return;
+  const kind = state.kajianSelectionKind;
+  const existing = state.kajianMarkers[state.currentBookId]?.[kind];
+  const isSameSentence = Boolean(
+    existing &&
+      existing.unitId === u.unit_id &&
+      existing.bookPage === page.book_page &&
+      existing.sentenceIndex === sentenceIdx &&
+      (existing.sentenceLang || 'ar') === sentenceLang
+  );
+  state.kajianEditorKind = kind;
+  state.kajianDraftSentenceIdx = sentenceIdx;
+  state.kajianDraftSentenceLang = sentenceLang;
+  state.kajianDraftSentenceText = sentence.rawText;
+  state.kajianDraftNote = isSameSentence ? existing?.note || '' : '';
+  notifyRender();
+}
+
+function openKajianWholePageModal(): void {
+  if (!state.isSuperAdmin || !state.kajianSelectionKind) return;
+  const u = curUnit();
+  const page = u?.pages[state.currentPageIdx] || u?.pages[0];
+  const kind = state.kajianSelectionKind;
   const existing = state.kajianMarkers[state.currentBookId]?.[kind];
   const isSamePage = Boolean(existing && u && page && existing.unitId === u.unit_id && existing.bookPage === page.book_page);
   state.kajianEditorKind = kind;
+  state.kajianDraftSentenceIdx = null;
+  state.kajianDraftSentenceLang = 'ar';
+  state.kajianDraftSentenceText = '';
   state.kajianDraftNote = isSamePage ? existing?.note || '' : '';
   notifyRender();
 }
@@ -351,6 +416,8 @@ function openKajianEditor(kind: KajianMarkerKind): void {
 function closeKajianEditor(): void {
   state.kajianEditorKind = null;
   state.kajianDraftNote = '';
+  state.kajianDraftSentenceIdx = null;
+  state.kajianDraftSentenceText = '';
   notifyRender();
 }
 
@@ -359,7 +426,25 @@ function openKajianMarkerPage(bookId: string, kind: KajianMarkerKind): void {
   if (!m) return;
   const u = state.booksData[bookId]?.units[m.unitId];
   const pIdx = u ? u.pages.findIndex((p) => p.book_page === m.bookPage) : -1;
+  state.pendingScrollSentence =
+    m.sentenceIndex && m.sentenceIndex >= 1
+      ? { lang: m.sentenceLang === 'id' ? 'id' : 'ar', index: m.sentenceIndex }
+      : null;
   void ensureBookReadyAndOpen(bookId, 'reader', m.unitId, pIdx >= 0 ? pIdx : m.pageIdx);
+}
+
+function scrollToKajianSentence(lang: KajianSentenceLang, idx: number): void {
+  const el = document.getElementById(`kajian-sentence-${lang}-${idx}`);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+function viewKajianInBilingual(lang: KajianSentenceLang, idx: number): void {
+  state.readerMode = 'bilingual';
+  state.pendingScrollSentence = { lang, index: idx };
+  saveState();
+  notifyRender();
 }
 
 function shareKajianWa(bookId: string): void {
@@ -602,11 +687,35 @@ function runEnterOrClickAction(action: string, el: HTMLElement): void {
       if (k === 'planned' || k === 'completed') openKajianEditor(k);
       break;
     }
+    case 'cancel-kajian-selection':
+      cancelKajianSelection();
+      break;
+    case 'open-kajian-whole-page-modal':
+      openKajianWholePageModal();
+      break;
+    case 'select-kajian-sentence': {
+      const sIdx = Number(el.dataset.sentenceIdx || 0);
+      const sLang = el.dataset.sentenceLang === 'id' ? 'id' : 'ar';
+      if (sIdx >= 1) selectKajianSentence(sIdx, sLang);
+      break;
+    }
     case 'close-kajian-editor':
       closeKajianEditor();
       break;
     case 'save-kajian-marker':
-      if (state.kajianEditorKind) saveKajianMarkerOnCurrentPage(state.kajianEditorKind, state.kajianDraftNote);
+      if (state.kajianEditorKind) {
+        saveKajianMarkerOnCurrentPage(
+          state.kajianEditorKind,
+          state.kajianDraftNote,
+          state.kajianDraftSentenceIdx
+            ? {
+                sentenceIndex: state.kajianDraftSentenceIdx,
+                sentenceLang: state.kajianDraftSentenceLang,
+                sentenceText: state.kajianDraftSentenceText
+              }
+            : undefined
+        );
+      }
       break;
     case 'remove-kajian-marker': {
       const k = el.dataset.kind as KajianMarkerKind;
@@ -618,6 +727,18 @@ function runEnterOrClickAction(action: string, el: HTMLElement): void {
       if (el.dataset.bookId && (k === 'planned' || k === 'completed')) {
         openKajianMarkerPage(el.dataset.bookId, k);
       }
+      break;
+    }
+    case 'scroll-to-kajian-sentence': {
+      const sIdx = Number(el.dataset.sentenceIdx || 0);
+      const sLang = el.dataset.sentenceLang === 'id' ? 'id' : 'ar';
+      if (sIdx >= 1) scrollToKajianSentence(sLang, sIdx);
+      break;
+    }
+    case 'view-kajian-in-bilingual': {
+      const sIdx = Number(el.dataset.sentenceIdx || 0);
+      const sLang = el.dataset.sentenceLang === 'id' ? 'id' : 'ar';
+      if (sIdx >= 1) viewKajianInBilingual(sLang, sIdx);
       break;
     }
     case 'share-kajian-wa':
@@ -790,6 +911,9 @@ document.addEventListener('keydown', (ev) => {
   if (target && enterAction) {
     ev.preventDefault();
     runEnterOrClickAction(enterAction, target);
+  } else if (target?.dataset?.action === 'select-kajian-sentence') {
+    ev.preventDefault();
+    runEnterOrClickAction('select-kajian-sentence', target);
   }
 });
 

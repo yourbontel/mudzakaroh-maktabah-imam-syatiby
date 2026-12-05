@@ -73,8 +73,20 @@ export function renderLibrary(): string {
               ? `
             <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-ivory border border-hairline text-[10px]">
               <div class="flex items-center gap-2 flex-wrap min-w-0">
-                ${bmKajian.completed ? `<span class="font-semibold text-goldMuted">🏁 Batas hlm. ${safeInt(bmKajian.completed.bookPage)}</span>` : ''}
-                ${bmKajian.planned ? `<span class="font-semibold text-emeraldDeep">📌 Kajian hlm. ${safeInt(bmKajian.planned.bookPage)}</span>` : ''}
+                ${
+                  bmKajian.completed
+                    ? `<span class="font-semibold text-goldMuted">🏁 Batas hlm. ${safeInt(bmKajian.completed.bookPage)}${
+                        bmKajian.completed.sentenceIndex ? ` • kal. ${safeInt(bmKajian.completed.sentenceIndex)}` : ''
+                      }</span>`
+                    : ''
+                }
+                ${
+                  bmKajian.planned
+                    ? `<span class="font-semibold text-emeraldDeep">📌 Kajian hlm. ${safeInt(bmKajian.planned.bookPage)}${
+                        bmKajian.planned.sentenceIndex ? ` • kal. ${safeInt(bmKajian.planned.sentenceIndex)}` : ''
+                      }</span>`
+                    : ''
+                }
               </div>
               <button data-action="share-kajian-wa" data-book-id="${bookIdEsc}" class="shrink-0 px-2 py-0.5 rounded-md bg-emeraldSoft text-emeraldDeep font-semibold flex items-center gap-1">
                 <i data-lucide="share-2" class="w-3 h-3"></i><span>WA</span>

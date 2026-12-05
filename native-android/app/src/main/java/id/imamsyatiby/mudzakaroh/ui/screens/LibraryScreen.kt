@@ -282,10 +282,12 @@ fun LibraryScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 bmKajian.completed?.let {
-                                    Text("🏁 Batas hlm. ${it.bookPage}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                                    val kal = it.sentenceIndex?.takeIf { idx -> idx >= 1 }?.let { idx -> " • kal. $idx" }.orEmpty()
+                                    Text("🏁 Batas hlm. ${it.bookPage}$kal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
                                 }
                                 bmKajian.planned?.let {
-                                    Text("📌 Kajian hlm. ${it.bookPage}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                                    val kal = it.sentenceIndex?.takeIf { idx -> idx >= 1 }?.let { idx -> " • kal. $idx" }.orEmpty()
+                                    Text("📌 Kajian hlm. ${it.bookPage}$kal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
                                 }
                             }
                             Surface(

@@ -78,6 +78,8 @@ data class MainUiState(
     val bookmarks: Map<String, BookmarkItem> = emptyMap(),
     val flaggedQuestions: Map<String, FlaggedQuestionItem> = emptyMap(),
     val accessConfig: AccessConfig = AccessConfig(),
+    val kajianSelectionKind: KajianMarkerKind? = null,
+    val pendingScrollSentence: PendingScrollSentence? = null,
     val leaderboard: List<LeaderboardEntry> = emptyList(),
     val leaderboardLoading: Boolean = false,
     val leaderboardError: String = "",
@@ -357,7 +359,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             screen
         }
-        _uiState.update { it.copy(screen = resolved) }
+        _uiState.update { it.copy(screen = resolved, kajianSelectionKind = null) }
         if (resolved in setOf(AppScreen.LIBRARY, AppScreen.TOC, AppScreen.PROGRESS)) {
             refreshAccessConfig()
         }
@@ -373,6 +375,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val st = _uiState.value
         if (st.showAdminModal) {
             closeAdminModal()
+            return true
+        }
+        if (st.screen == AppScreen.READER && st.kajianSelectionKind != null) {
+            cancelKajianSelection()
             return true
         }
         if (st.currentUser == null) return false
@@ -549,6 +555,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 currentUnitId = unitId,
                 currentPageIdx = pageIdx.coerceIn(0, maxIdx.coerceAtLeast(0)),
+                kajianSelectionKind = null,
+                pendingScrollSentence = null,
                 screen = AppScreen.READER
             )
         }
@@ -561,6 +569,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 currentUnitId = unitId,
+                kajianSelectionKind = null,
                 screen = AppScreen.QUIZ
             )
         }
@@ -619,7 +628,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val unit = st.booksData[st.currentBookId]?.units?.get(st.currentUnitId) ?: return
         val idx = unit.pages.indexOfFirst { it.bookPage >= bookPage }
         if (idx >= 0) {
-            _uiState.update { it.copy(currentPageIdx = idx) }
+            _uiState.update { it.copy(currentPageIdx = idx, kajianSelectionKind = null, pendingScrollSentence = null) }
             persistState()
         }
     }
@@ -629,7 +638,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val unit = st.booksData[st.currentBookId]?.units?.get(st.currentUnitId) ?: return
         val next = st.currentPageIdx + delta
         if (next in unit.pages.indices) {
-            _uiState.update { it.copy(currentPageIdx = next) }
+            _uiState.update { it.copy(currentPageIdx = next, kajianSelectionKind = null, pendingScrollSentence = null) }
             persistState()
         }
     }
@@ -961,6 +970,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { cur ->
             cur.copy(
                 currentUser = cur.currentUser?.copy(isAdmin = false),
+                kajianSelectionKind = null,
                 adminUsers = emptyList(),
                 adminUsersError = ""
             )
@@ -1001,6 +1011,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 currentUser = null,
                 showAdminModal = false,
                 adminPinError = "",
+                kajianSelectionKind = null,
+                pendingScrollSentence = null,
                 showChangeAdminPinDialog = false,
                 changePinError = "",
                 loginError = "",
@@ -1025,6 +1037,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 currentUser = null,
                 showAdminModal = false,
                 adminPinError = "",
+                kajianSelectionKind = null,
+                pendingScrollSentence = null,
                 showChangeAdminPinDialog = false,
                 changePinLoading = false,
                 changePinError = "",
@@ -1213,12 +1227,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pushAccessConfig()
     }
 
-    fun saveKajianMarkerOnCurrentPage(kind: KajianMarkerKind, note: String) {
+    fun startKajianSelection(kind: KajianMarkerKind) {
+        if (_uiState.value.currentUser?.isAdmin != true) return
+        _uiState.update { it.copy(kajianSelectionKind = kind) }
+    }
+
+    fun cancelKajianSelection() {
+        _uiState.update { it.copy(kajianSelectionKind = null) }
+    }
+
+    fun consumePendingScrollSentence() {
+        _uiState.update { it.copy(pendingScrollSentence = null) }
+    }
+
+    fun viewKajianInBilingual(lang: String, sentenceIndex: Int) {
+        val resolvedLang = if (lang == "id") "id" else "ar"
+        _uiState.update {
+            it.copy(
+                readerMode = ReaderMode.BILINGUAL,
+                pendingScrollSentence = PendingScrollSentence(lang = resolvedLang, index = sentenceIndex)
+            )
+        }
+        persistState()
+    }
+
+    fun saveKajianMarkerOnCurrentPage(
+        kind: KajianMarkerKind,
+        note: String,
+        sentenceIndex: Int? = null,
+        sentenceLang: String = "ar",
+        sentenceText: String = ""
+    ) {
         val st = _uiState.value
         if (st.currentUser?.isAdmin != true) return
         val unit = st.booksData[st.currentBookId]?.units?.get(st.currentUnitId) ?: return
         val page = unit.pages.getOrNull(st.currentPageIdx) ?: unit.pages.firstOrNull() ?: return
         val subtopic = unit.subtopics.lastOrNull { it.bookPage <= page.bookPage }
+        val hasSentence = sentenceIndex != null && sentenceIndex >= 1
+        val cleanSnippet = if (hasSentence) {
+            ArabicFormatter.truncateSnippet(sentenceText, 300)
+        } else {
+            ""
+        }
         val entry = KajianMarkerEntry(
             unitId = unit.unitId,
             unitNumber = unit.unitNumber,
@@ -1227,6 +1277,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             subtopicTitle = subtopic?.titleId.orEmpty(),
             bookPage = page.bookPage,
             pageIdx = st.currentPageIdx,
+            sentenceIndex = if (hasSentence) sentenceIndex else null,
+            sentenceLang = if (hasSentence && sentenceLang == "id") "id" else "ar",
+            sentenceText = cleanSnippet,
             note = note.trim(),
             updatedAt = todayIso(),
             updatedBy = st.currentUser?.name ?: "Super Admin"
@@ -1238,11 +1291,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 KajianMarkerKind.PLANNED -> prevBook.copy(planned = entry)
                 KajianMarkerKind.COMPLETED -> prevBook.copy(completed = entry)
             }
-            cur.copy(accessConfig = cur.accessConfig.copy(kajianMarkers = currentMap))
+            cur.copy(
+                kajianSelectionKind = null,
+                accessConfig = cur.accessConfig.copy(kajianMarkers = currentMap)
+            )
         }
         pushAccessConfig()
         val label = if (kind == KajianMarkerKind.PLANNED) "Akan Dibahas" else "Batas Selesai Kajian"
-        Toast.makeText(getApplication(), "Halaman ${page.bookPage} ditandai: $label", Toast.LENGTH_SHORT).show()
+        val posLabel = if (hasSentence) "Halaman ${page.bookPage} • Kalimat $sentenceIndex" else "Halaman ${page.bookPage}"
+        Toast.makeText(getApplication(), "$posLabel ditandai: $label", Toast.LENGTH_SHORT).show()
     }
 
     fun clearKajianMarker(bookId: String, kind: KajianMarkerKind) {
@@ -1259,7 +1316,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 currentMap[bookId] = nextBook
             }
-            cur.copy(accessConfig = cur.accessConfig.copy(kajianMarkers = currentMap))
+            cur.copy(
+                kajianSelectionKind = null,
+                accessConfig = cur.accessConfig.copy(kajianMarkers = currentMap)
+            )
         }
         pushAccessConfig()
         Toast.makeText(getApplication(), "Penanda kajian dihapus.", Toast.LENGTH_SHORT).show()
@@ -1274,11 +1334,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val idx = unit.pages.indexOfFirst { it.bookPage == marker.bookPage }.let {
             if (it >= 0) it else marker.pageIdx.coerceIn(0, (unit.pages.size - 1).coerceAtLeast(0))
         }
+        val pending = if (marker.sentenceIndex != null && marker.sentenceIndex >= 1) {
+            PendingScrollSentence(
+                lang = if (marker.sentenceLang == "id") "id" else "ar",
+                index = marker.sentenceIndex
+            )
+        } else {
+            null
+        }
         _uiState.update {
             it.copy(
                 currentBookId = bookId,
                 currentUnitId = marker.unitId,
                 currentPageIdx = idx,
+                kajianSelectionKind = null,
+                pendingScrollSentence = pending,
                 screen = AppScreen.READER
             )
         }
@@ -1302,6 +1372,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         markers?.completed?.let { c ->
             lines.add("🏁 *Batas Selesai Kajian:*")
             lines.add("• Halaman *${c.bookPage}* (ص ${ArabicFormatter.toArabicDigits(c.bookPage)})")
+            if (c.sentenceIndex != null && c.sentenceIndex >= 1) {
+                val langLbl = if (c.sentenceLang == "id") "Terjemahan Indonesia" else "Teks Arab"
+                lines.add("• Posisi: Kalimat ke-${c.sentenceIndex} ($langLbl)")
+                if (c.sentenceText.isNotBlank()) {
+                    lines.add("• Kalimat: \"${ArabicFormatter.truncateSnippet(c.sentenceText, 180)}\"")
+                }
+            }
             lines.add("• Unit ${c.unitNumber}: ${c.unitTitle}")
             if (c.subtopicTitle.isNotBlank()) lines.add("• Sub-bab: ${c.subtopicTitle}")
             if (c.note.isNotBlank()) lines.add("• Catatan: ${c.note}")
@@ -1311,6 +1388,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         markers?.planned?.let { p ->
             lines.add("📌 *Akan Dibahas di Kajian:*")
             lines.add("• Halaman *${p.bookPage}* (ص ${ArabicFormatter.toArabicDigits(p.bookPage)})")
+            if (p.sentenceIndex != null && p.sentenceIndex >= 1) {
+                val langLbl = if (p.sentenceLang == "id") "Terjemahan Indonesia" else "Teks Arab"
+                lines.add("• Posisi: Kalimat ke-${p.sentenceIndex} ($langLbl)")
+                if (p.sentenceText.isNotBlank()) {
+                    lines.add("• Kalimat: \"${ArabicFormatter.truncateSnippet(p.sentenceText, 180)}\"")
+                }
+            }
             lines.add("• Unit ${p.unitNumber}: ${p.unitTitle}")
             if (p.subtopicTitle.isNotBlank()) lines.add("• Sub-bab: ${p.subtopicTitle}")
             if (p.note.isNotBlank()) lines.add("• Catatan: ${p.note}")
@@ -1321,7 +1405,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             lines.add("Belum ada halaman kajian yang ditandai untuk kitab ini.")
             lines.add("")
         }
-        lines.add("_Silakan buka halaman tersebut di aplikasi Mudzakaroh Maktabah Imam Syatiby._")
+        lines.add("_Silakan buka posisi tersebut di aplikasi Mudzakaroh Maktabah Imam Syatiby._")
         return lines.joinToString("\n")
     }
 

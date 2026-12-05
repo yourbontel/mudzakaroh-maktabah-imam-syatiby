@@ -1,6 +1,6 @@
 {
   "name": "mudzakaroh-maktabah-imam-syatiby",
-  "version": "2.1.9",
+  "version": "2.1.10",
   "private": true,
   "type": "module",
   "description": "Aplikasi web & PWA Mudzakaroh Maktabah Imam Syatiby (serta Android Native Kotlin di native-android/) — Perpustakaan kitab Islam klasik on-demand dengan pembaca dwibahasa & latihan Arab-first.",

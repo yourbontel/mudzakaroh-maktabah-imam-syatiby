@@ -134,6 +134,7 @@ export interface FlaggedQuestionItem {
 }
 
 export type KajianMarkerKind = 'planned' | 'completed';
+export type KajianSentenceLang = 'ar' | 'id';
 
 export interface KajianMarkerEntry {
   unitId: string;
@@ -143,6 +144,9 @@ export interface KajianMarkerEntry {
   subtopicTitle?: string;
   bookPage: number;
   pageIdx: number;
+  sentenceIndex?: number | null;
+  sentenceLang?: KajianSentenceLang;
+  sentenceText?: string;
   note: string;
   updatedAt: string;
   updatedBy: string;

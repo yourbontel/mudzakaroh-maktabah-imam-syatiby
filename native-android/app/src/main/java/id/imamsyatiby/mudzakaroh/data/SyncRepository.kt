@@ -44,6 +44,13 @@ class SyncRepository {
             put("subtopicTitle", m.subtopicTitle)
             put("bookPage", m.bookPage)
             put("pageIdx", m.pageIdx)
+            if (m.sentenceIndex != null && m.sentenceIndex >= 1) {
+                put("sentenceIndex", m.sentenceIndex)
+                put("sentenceLang", if (m.sentenceLang == "id") "id" else "ar")
+                if (m.sentenceText.isNotBlank()) {
+                    put("sentenceText", m.sentenceText)
+                }
+            }
             put("note", m.note)
             put("updatedAt", m.updatedAt)
             put("updatedBy", m.updatedBy)
@@ -68,6 +75,11 @@ class SyncRepository {
             val unitId = obj.optString("unitId", "")
             val bookPage = obj.optInt("bookPage", 0)
             if (unitId.isBlank() || bookPage <= 0) return null
+            val rawSentenceIdx = obj.optInt("sentenceIndex", 0)
+            val sentenceIndex = if (rawSentenceIdx >= 1) rawSentenceIdx else null
+            val rawLang = obj.optString("sentenceLang", "ar")
+            val sentenceLang = if (rawLang == "id") "id" else "ar"
+            val sentenceText = if (sentenceIndex != null) obj.optString("sentenceText", "") else ""
             return KajianMarkerEntry(
                 unitId = unitId,
                 unitNumber = obj.optInt("unitNumber", 1),
@@ -76,6 +88,9 @@ class SyncRepository {
                 subtopicTitle = obj.optString("subtopicTitle", ""),
                 bookPage = bookPage,
                 pageIdx = obj.optInt("pageIdx", 0),
+                sentenceIndex = sentenceIndex,
+                sentenceLang = sentenceLang,
+                sentenceText = sentenceText,
                 note = obj.optString("note", ""),
                 updatedAt = obj.optString("updatedAt", ""),
                 updatedBy = obj.optString("updatedBy", "")

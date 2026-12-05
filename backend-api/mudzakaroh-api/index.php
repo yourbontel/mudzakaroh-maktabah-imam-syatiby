@@ -403,7 +403,7 @@ function sanitizeKajianMarkers($raw): array|stdClass
             if (!is_array($m)) continue;
             $unitId = (string) ($m['unitId'] ?? '');
             if (!isSafeKey($unitId, 80)) continue;
-            $cleanBook[$kind] = [
+            $entry = [
                 'unitId' => $unitId,
                 'unitNumber' => max(0, (int) ($m['unitNumber'] ?? 1)),
                 'unitTitle' => truncateSafe((string) ($m['unitTitle'] ?? ''), 200),
@@ -415,6 +415,20 @@ function sanitizeKajianMarkers($raw): array|stdClass
                 'updatedAt' => truncateSafe((string) ($m['updatedAt'] ?? ''), 32),
                 'updatedBy' => 'Super Admin',
             ];
+            $rawSentenceIdx = $m['sentenceIndex'] ?? null;
+            if (is_numeric($rawSentenceIdx)) {
+                $sIdx = (int) $rawSentenceIdx;
+                if ($sIdx >= 1 && $sIdx <= 500) {
+                    $entry['sentenceIndex'] = $sIdx;
+                    $rawLang = (string) ($m['sentenceLang'] ?? 'ar');
+                    $entry['sentenceLang'] = $rawLang === 'id' ? 'id' : 'ar';
+                    $sText = truncateSafe((string) ($m['sentenceText'] ?? ''), 320);
+                    if ($sText !== '') {
+                        $entry['sentenceText'] = $sText;
+                    }
+                }
+            }
+            $cleanBook[$kind] = $entry;
         }
         if (count($cleanBook) > 0) {
             $out[$bookIdStr] = $cleanBook;

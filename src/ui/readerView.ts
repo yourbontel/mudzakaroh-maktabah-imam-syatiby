@@ -1,6 +1,71 @@
 import { bmKey, curUnit, isQuizLocked, state } from '../state/store';
-import { escapeHtml, formatArabicKitab, formatIndonesianKitab, safeInt, toArabicDigits } from '../utils/formatters';
+import type { KajianMarkerEntry, KajianMarkerKind } from '../types/library';
+import {
+  escapeHtml,
+  formatArabicKitab,
+  formatIndonesianKitab,
+  safeInt,
+  toArabicDigits,
+  truncateSnippet
+} from '../utils/formatters';
 import { themeSwitcherHtml } from './shared';
+
+function isSentenceVisibleInMode(marker: KajianMarkerEntry | undefined): boolean {
+  if (!marker?.sentenceIndex || marker.sentenceIndex < 1) return false;
+  const lang = marker.sentenceLang === 'id' ? 'id' : 'ar';
+  if (state.readerMode === 'bilingual') return true;
+  return state.readerMode === lang;
+}
+
+function renderKajianBannerCard(
+  marker: KajianMarkerEntry,
+  kind: KajianMarkerKind,
+  curBookEsc: string
+): string {
+  const isPlanned = kind === 'planned';
+  const hasSentence = Boolean(marker.sentenceIndex && marker.sentenceIndex >= 1);
+  const lang = marker.sentenceLang === 'id' ? 'id' : 'ar';
+  const langLabel = lang === 'id' ? 'Indo' : 'Arab';
+  const visibleHere = isSentenceVisibleInMode(marker);
+
+  const actionBtn = hasSentence
+    ? visibleHere
+      ? `<button data-action="scroll-to-kajian-sentence" data-sentence-lang="${lang}" data-sentence-idx="${safeInt(marker.sentenceIndex)}" class="shrink-0 px-2 py-1 rounded-lg bg-paper border border-hairline text-ink text-[10px] font-semibold">Ke Kalimat</button>`
+      : `<button data-action="view-kajian-in-bilingual" data-sentence-lang="${lang}" data-sentence-idx="${safeInt(marker.sentenceIndex)}" class="shrink-0 px-2 py-1 rounded-lg bg-paper border border-hairline text-emeraldDeep text-[10px] font-semibold">Lihat di Dwibahasa</button>`
+    : '';
+
+  return `
+    <div class="flex items-start justify-between gap-2 px-2.5 py-2 rounded-xl ${
+      isPlanned ? 'bg-emeraldSoft border border-emeraldDeep/25' : 'bg-goldSoft border border-goldMuted/40'
+    } text-[11px]">
+      <div class="min-w-0 flex-1 space-y-0.5">
+        <p class="font-bold ${isPlanned ? 'text-emeraldDeep' : 'text-ink'} flex items-center gap-1 flex-wrap">
+          <i data-lucide="${isPlanned ? 'calendar' : 'flag'}" class="w-3 h-3 ${isPlanned ? '' : 'text-goldMuted'}"></i>
+          <span>${isPlanned ? 'Akan Dibahas di Kajian' : 'Batas Selesai Kajian'}</span>
+          ${
+            hasSentence
+              ? `<span class="px-1.5 py-0.5 rounded bg-paper/80 border border-hairline text-[9px] font-semibold text-ink">Kalimat ke-${safeInt(marker.sentenceIndex)} (${langLabel})</span>`
+              : ''
+          }
+        </p>
+        ${
+          marker.sentenceText
+            ? `<p class="text-[11px] text-ink/90 leading-snug ${lang === 'ar' ? 'font-arabic text-right' : ''}" ${
+                lang === 'ar' ? 'dir="rtl"' : 'dir="ltr"'
+              }>“${escapeHtml(truncateSnippet(marker.sentenceText, 160))}”</p>`
+            : ''
+        }
+        ${marker.note ? `<p class="text-[10px] text-inkMuted">${escapeHtml(marker.note)}</p>` : ''}
+      </div>
+      <div class="shrink-0 flex items-center gap-1">
+        ${actionBtn}
+        <button data-action="share-kajian-wa" data-book-id="${curBookEsc}" class="shrink-0 px-2 py-1 rounded-lg bg-emeraldDeep text-white text-[10px] font-semibold flex items-center gap-1">
+          <i data-lucide="share-2" class="w-3 h-3"></i><span>WA</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
 
 export function renderReader(): string {
   const u = curUnit();
@@ -18,6 +83,23 @@ export function renderReader(): string {
   const isPlannedHere = Boolean(bookKajian?.planned && bookKajian.planned.unitId === u.unit_id && bookKajian.planned.bookPage === page.book_page);
   const isCompletedHere = Boolean(bookKajian?.completed && bookKajian.completed.unitId === u.unit_id && bookKajian.completed.bookPage === page.book_page);
   const hasAnyKajian = Boolean(bookKajian?.planned || bookKajian?.completed);
+  const plannedArIdx =
+    isPlannedHere && bookKajian?.planned?.sentenceIndex && (bookKajian.planned.sentenceLang || 'ar') === 'ar'
+      ? bookKajian.planned.sentenceIndex
+      : null;
+  const plannedIdIdx =
+    isPlannedHere && bookKajian?.planned?.sentenceIndex && bookKajian.planned.sentenceLang === 'id'
+      ? bookKajian.planned.sentenceIndex
+      : null;
+  const completedArIdx =
+    isCompletedHere && bookKajian?.completed?.sentenceIndex && (bookKajian.completed.sentenceLang || 'ar') === 'ar'
+      ? bookKajian.completed.sentenceIndex
+      : null;
+  const completedIdIdx =
+    isCompletedHere && bookKajian?.completed?.sentenceIndex && bookKajian.completed.sentenceLang === 'id'
+      ? bookKajian.completed.sentenceIndex
+      : null;
+  const isSelectingKajian = Boolean(state.isSuperAdmin && state.kajianSelectionKind);
   const curBookEsc = escapeHtml(state.currentBookId);
   const unitIdEsc = escapeHtml(u.unit_id);
   const fontSize = Math.max(14, Math.min(36, safeInt(state.arabicFontSize, 22)));
@@ -122,38 +204,46 @@ export function renderReader(): string {
             ? `
           <div class="px-4 py-2 bg-ivory/40 border-b border-hairline space-y-2">
             ${
-              isPlannedHere
-                ? `
-              <div class="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-emeraldSoft border border-emeraldDeep/25 text-[11px]">
-                <div class="min-w-0">
-                  <p class="font-bold text-emeraldDeep flex items-center gap-1"><i data-lucide="calendar" class="w-3 h-3"></i><span>Akan Dibahas di Kajian</span></p>
-                  ${bookKajian?.planned?.note ? `<p class="text-[10px] text-inkMuted mt-0.5">${escapeHtml(bookKajian.planned.note)}</p>` : ''}
-                </div>
-                <button data-action="share-kajian-wa" data-book-id="${curBookEsc}" class="shrink-0 px-2 py-1 rounded-lg bg-emeraldDeep text-white text-[10px] font-semibold flex items-center gap-1">
-                  <i data-lucide="share-2" class="w-3 h-3"></i><span>WA</span>
-                </button>
-              </div>
-            `
+              isPlannedHere && bookKajian?.planned
+                ? renderKajianBannerCard(bookKajian.planned, 'planned', curBookEsc)
                 : ''
             }
             ${
-              isCompletedHere
-                ? `
-              <div class="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-goldSoft border border-goldMuted/40 text-[11px]">
-                <div class="min-w-0">
-                  <p class="font-bold text-ink flex items-center gap-1"><i data-lucide="flag" class="w-3 h-3 text-goldMuted"></i><span>Batas Selesai Kajian</span></p>
-                  ${bookKajian?.completed?.note ? `<p class="text-[10px] text-inkMuted mt-0.5">${escapeHtml(bookKajian.completed.note)}</p>` : ''}
-                </div>
-                <button data-action="share-kajian-wa" data-book-id="${curBookEsc}" class="shrink-0 px-2 py-1 rounded-lg bg-emeraldDeep text-white text-[10px] font-semibold flex items-center gap-1">
-                  <i data-lucide="share-2" class="w-3 h-3"></i><span>WA</span>
-                </button>
-              </div>
-            `
+              isCompletedHere && bookKajian?.completed
+                ? renderKajianBannerCard(bookKajian.completed, 'completed', curBookEsc)
                 : ''
             }
             ${
               state.isSuperAdmin
-                ? `
+                ? isSelectingKajian
+                  ? `
+              <div class="p-2.5 rounded-xl bg-emeraldSoft/80 border border-emeraldDeep/40 space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p class="text-[11px] font-bold text-emeraldDeep">
+                      Mode Pilih Kalimat • ${state.kajianSelectionKind === 'planned' ? 'Akan Dibahas' : 'Batas Selesai'}
+                    </p>
+                    <p class="text-[10px] text-inkMuted leading-snug">
+                      Ketuk kalimat mana saja pada teks di bawah ini, atau tandai seluruh halaman.
+                    </p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button data-action="open-kajian-whole-page-modal" class="px-2.5 py-1 rounded-lg bg-emeraldDeep text-white text-[10px] font-semibold">
+                    Tandai Seluruh Halaman
+                  </button>
+                  ${
+                    (state.kajianSelectionKind === 'planned' ? isPlannedHere : isCompletedHere)
+                      ? `<button data-action="remove-kajian-marker" data-kind="${escapeHtml(state.kajianSelectionKind)}" class="px-2.5 py-1 rounded-lg bg-paper border border-[#B91C1C]/40 text-[#B91C1C] text-[10px] font-semibold">Hapus Penanda</button>`
+                      : ''
+                  }
+                  <button data-action="cancel-kajian-selection" class="ml-auto px-2.5 py-1 rounded-lg bg-paper border border-hairline text-inkMuted text-[10px] font-semibold">
+                    Batal
+                  </button>
+                </div>
+              </div>
+            `
+                  : `
               <div class="flex items-center gap-1.5 flex-wrap">
                 <button data-action="open-kajian-editor" data-kind="planned" class="px-2.5 py-1 rounded-lg border text-[10px] font-semibold flex items-center gap-1 ${
                   isPlannedHere
@@ -192,7 +282,15 @@ export function renderReader(): string {
         <div class="px-5 py-5 space-y-5">
           ${
             state.readerMode !== 'id'
-              ? `<div dir="rtl" class="font-ar-${escapeHtml(state.readerFont)} arabic-body" style="font-size: ${fontSize}px;">${formatArabicKitab(page.text_ar, state.showHarakat)}</div>`
+              ? `<div dir="rtl" class="font-ar-${escapeHtml(state.readerFont)} arabic-body" style="font-size: ${fontSize}px;">${formatArabicKitab(page.text_ar, state.showHarakat, {
+                  plannedSentenceIdx: plannedArIdx,
+                  completedSentenceIdx: completedArIdx,
+                  selectionKind: isSelectingKajian ? state.kajianSelectionKind : null,
+                  activeDraftSentenceIdx:
+                    state.kajianEditorKind && state.kajianDraftSentenceLang === 'ar'
+                      ? state.kajianDraftSentenceIdx
+                      : null
+                })}</div>`
               : ''
           }
           ${
@@ -200,14 +298,30 @@ export function renderReader(): string {
               ? `
             <div class="border-t border-goldMuted/30 pt-4">
               <p class="text-[10px] uppercase tracking-wider font-semibold text-goldMuted mb-2.5">Terjemahan Indonesia</p>
-              <div class="reader-id id-body" style="font-size: ${Math.max(14, Math.round(fontSize * 0.7))}px;">${formatIndonesianKitab(page.text_id)}</div>
+              <div class="reader-id id-body" style="font-size: ${Math.max(14, Math.round(fontSize * 0.7))}px;">${formatIndonesianKitab(page.text_id, {
+                plannedSentenceIdx: plannedIdIdx,
+                completedSentenceIdx: completedIdIdx,
+                selectionKind: isSelectingKajian ? state.kajianSelectionKind : null,
+                activeDraftSentenceIdx:
+                  state.kajianEditorKind && state.kajianDraftSentenceLang === 'id'
+                    ? state.kajianDraftSentenceIdx
+                    : null
+              })}</div>
             </div>
           `
               : ''
           }
           ${
             state.readerMode === 'id'
-              ? `<div class="reader-id id-body" style="font-size: ${Math.max(15, Math.round(fontSize * 0.72))}px;">${formatIndonesianKitab(page.text_id)}</div>`
+              ? `<div class="reader-id id-body" style="font-size: ${Math.max(15, Math.round(fontSize * 0.72))}px;">${formatIndonesianKitab(page.text_id, {
+                  plannedSentenceIdx: plannedIdIdx,
+                  completedSentenceIdx: completedIdIdx,
+                  selectionKind: isSelectingKajian ? state.kajianSelectionKind : null,
+                  activeDraftSentenceIdx:
+                    state.kajianEditorKind && state.kajianDraftSentenceLang === 'id'
+                      ? state.kajianDraftSentenceIdx
+                      : null
+                })}</div>`
               : ''
           }
         </div>

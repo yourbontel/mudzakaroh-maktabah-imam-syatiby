@@ -1,11 +1,11 @@
 {
-  "version": "2.1.9",
-  "versionCode": 13,
-  "released_at": "2026-12-03",
+  "version": "2.1.10",
+  "versionCode": 14,
+  "released_at": "2026-12-05",
   "min_native_version": "2.1.0",
   "apk_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases/latest/download/mudzakaroh-syatiby-native-release.apk",
   "release_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases",
   "bundle_url": "",
   "catalog_url": "./data/library.json",
-  "notes": "Peningkatan keamanan (login wajib online, penyimpanan token terenkripsi AndroidKeyStore, auto-keluar saat sesi berakhir/direset, dan proteksi API & unduhan kitab)."
+  "notes": "Penanda kajian (Akan Dibahas & Batas Selesai) kini mendukung pemilihan per kalimat (Arab/Indonesia) dengan sorotan inline, auto-scroll, dan sinkronisasi penuh."
 }
