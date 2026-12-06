@@ -42,6 +42,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Validasi sintaks PHP (php -l)
+        run: |
+          if command -v php >/dev/null 2>&1; then
+            php -l backend-api/mudzakaroh-api/index.php
+            php -l backend-api/mudzakaroh-api/audio-proxy.php
+            php -l backend-api/mudzakaroh-api/db.php
+          else
+            echo "php CLI tidak tersedia pada runner; melewati php -l."
+          fi
+
       - name: Validasi secrets & upload aman ke cPanel
         env:
           CPANEL_FTP_HOST: ${{ secrets.CPANEL_FTP_HOST }}
@@ -190,6 +200,7 @@ jobs:
           local_root = Path("backend-api/mudzakaroh-api")
           files_to_upload = [
               ("index.php", "index.php"),
+              ("audio-proxy.php", "audio-proxy.php"),
               ("db.php", "db.php"),
               (".htaccess", ".htaccess"),
               ("storage/.htaccess", "storage/.htaccess"),
@@ -235,3 +246,7 @@ jobs:
             echo "::error::PERINGATAN: storage/mudzakaroh.sqlite dapat diakses HTTP 200!"
             exit 1
           fi
+          echo "Memeriksa https://elmumtaz.web-id.id/mudzakaroh-api/audio-proxy.php?manifest=1 ..."
+          PROXY_RESP=$(curl -fsS -m 20 "https://elmumtaz.web-id.id/mudzakaroh-api/audio-proxy.php?manifest=1")
+          echo "$PROXY_RESP" | jq '{schema_version, voice, format, total_tracks}'
+          echo "$PROXY_RESP" | jq -e '.schema_version == "2.0" and .total_tracks == 203' > /dev/null

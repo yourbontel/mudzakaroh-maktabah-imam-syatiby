@@ -10,6 +10,8 @@ import type {
 } from '../types/library';
 
 export const DEFAULT_API_BASE_URL = 'https://elmumtaz.web-id.id/mudzakaroh-api/index.php';
+export const DEFAULT_AUDIO_PROXY_URL = 'https://elmumtaz.web-id.id/mudzakaroh-api/audio-proxy.php';
+export const AUDIO_CACHE_VERSION = 'v2_male_studio';
 
 export interface CloudProgressPayload {
   completedUnits: string[];
@@ -55,6 +57,46 @@ export function getApiBaseUrl(): string {
   return DEFAULT_API_BASE_URL;
 }
 
+export function getAudioProxyBaseUrl(): string {
+  const custom = import.meta.env.VITE_AUDIO_PROXY_URL as string | undefined;
+  if (custom && custom.trim()) {
+    const trimmed = custom.trim();
+    try {
+      const u = new URL(trimmed, window.location.origin);
+      if (u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+        return trimmed;
+      }
+    } catch {
+      // Fallback to derived proxy URL
+    }
+  }
+  const apiBase = getApiBaseUrl();
+  if (/\/index\.php(?:$|\?)/i.test(apiBase)) {
+    return apiBase.replace(/\/index\.php(?:\?.*)?$/i, '/audio-proxy.php');
+  }
+  return DEFAULT_AUDIO_PROXY_URL;
+}
+
+export function getAudioProxyManifestUrl(): string {
+  const base = getAudioProxyBaseUrl();
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}manifest=1&v=${encodeURIComponent(AUDIO_CACHE_VERSION)}`;
+}
+
+export function getAudioProxyPackUrl(packDriveFileId: string): string {
+  const base = getAudioProxyBaseUrl();
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}id=${encodeURIComponent(packDriveFileId)}&v=${encodeURIComponent(AUDIO_CACHE_VERSION)}`;
+}
+
+export function getAudioProxyTrackUrl(bookId: string, unitNumber: number, subtopicNumber1Based: number): string {
+  const base = getAudioProxyBaseUrl();
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}book=${encodeURIComponent(bookId)}&unit=${encodeURIComponent(
+    String(unitNumber)
+  )}&sub=${encodeURIComponent(String(subtopicNumber1Based))}&v=${encodeURIComponent(AUDIO_CACHE_VERSION)}`;
+}
+
 export function getAudioStreamUrl(driveFileId: string): string {
   const base = getApiBaseUrl();
   const sep = base.includes('?') ? '&' : '?';
@@ -66,13 +108,15 @@ export function getPackAudioStreamUrl(bookId: string, unitNumber: number, subtop
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}action=stream_pack_audio&book=${encodeURIComponent(bookId)}&unit=${encodeURIComponent(
     String(unitNumber)
-  )}&sub=${encodeURIComponent(String(subtopicNumber1Based))}`;
+  )}&sub=${encodeURIComponent(String(subtopicNumber1Based))}&v=${encodeURIComponent(AUDIO_CACHE_VERSION)}`;
 }
 
 export function getAudioPackZipUrl(packDriveFileId: string): string {
   const base = getApiBaseUrl();
   const sep = base.includes('?') ? '&' : '?';
-  return `${base}${sep}action=audio_pack&id=${encodeURIComponent(packDriveFileId)}`;
+  return `${base}${sep}action=audio_pack&id=${encodeURIComponent(packDriveFileId)}&v=${encodeURIComponent(
+    AUDIO_CACHE_VERSION
+  )}`;
 }
 
 export class ApiHttpError extends Error {

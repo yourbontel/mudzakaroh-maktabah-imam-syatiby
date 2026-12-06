@@ -246,12 +246,17 @@ data class AudioPackItem(
 
 data class BookAudioPackConfig(
     val totalTracks: Int,
+    val totalDurationSec: Double = 0.0,
     val packages: List<AudioPackItem>
 )
 
 data class AudioManifest(
+    val schemaVersion: String = "2.0",
     val updatedAt: String = "",
+    val voice: String = "",
+    val format: String = "",
     val totalTracks: Int = 0,
+    val totalDurationSec: Double = 0.0,
     val driveFolderUrl: String = "",
     val books: Map<String, BookAudioPackConfig> = emptyMap()
 )

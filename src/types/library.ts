@@ -1,6 +1,7 @@
 export interface BookPackageMeta {
   filename: string;
   size_kb: number;
+  data_version?: string;
   url?: string;
   drive_file_id?: string;
   download_url?: string;
@@ -186,15 +187,19 @@ export interface AudioPackItem {
 
 export interface BookAudioPackConfig {
   total_tracks: number;
+  total_duration_sec?: number;
   packages: AudioPackItem[];
 }
 
 export interface AudioManifest {
   schema_version: string;
+  cache_version?: string;
   updated_at: string;
   language: string;
+  voice?: string;
   format: string;
   total_tracks: number;
+  total_duration_sec?: number;
   drive_folder_url: string;
   books: Record<string, BookAudioPackConfig>;
 }

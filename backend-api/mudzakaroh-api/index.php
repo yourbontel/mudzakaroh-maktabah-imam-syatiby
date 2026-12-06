@@ -732,113 +732,120 @@ function streamDriveAudioFromUrl(string $targetUrl, string $rangeHeader, bool $i
     ];
 }
 
+const AUDIO_PACK_CACHE_VERSION = 'v2_male_studio';
+
 function getOfficialAudioManifest(): array
 {
     return [
-        'schema_version' => '1.0',
+        'schema_version' => '2.0',
+        'cache_version' => AUDIO_PACK_CACHE_VERSION,
         'updated_at' => '2026-12-06',
         'language' => 'ar',
-        'format' => 'mp3_32kbps_mono_22khz',
+        'voice' => 'Charon (Studio Male Arabic Fusha)',
+        'format' => 'mp3_36kbps_mono_24khz',
         'total_tracks' => 203,
+        'total_duration_sec' => 11479.0,
         'drive_folder_url' => 'https://drive.google.com/drive/folders/15FPFDm5wB0s1NcZh5GDMOJGZpeJ0f3nh',
         'books' => [
             'taqrib_dar_taarudh' => [
                 'total_tracks' => 35,
+                'total_duration_sec' => 1877.8,
                 'packages' => [
                     [
                         'part' => 1,
                         'units' => [1, 5],
                         'track_count' => 20,
-                        'filename' => 'taqrib_audio_part1_u01_u05.zip',
-                        'size_bytes' => 5146539,
-                        'drive_file_id' => '194a9xJX8Q7UP2jjDb78wZEZIpp9nmbJy',
-                        'download_url' => 'https://drive.google.com/uc?export=download&id=194a9xJX8Q7UP2jjDb78wZEZIpp9nmbJy',
-                        'view_url' => 'https://drive.google.com/file/d/194a9xJX8Q7UP2jjDb78wZEZIpp9nmbJy/view?usp=drivesdk',
+                        'filename' => 'taqrib_audio_male_studio_part1_u01_u05.zip',
+                        'size_bytes' => 4365642,
+                        'drive_file_id' => '1Gk7M8x2RAycqSd4arqZXdZieo817fV_W',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1Gk7M8x2RAycqSd4arqZXdZieo817fV_W',
+                        'view_url' => 'https://drive.google.com/file/d/1Gk7M8x2RAycqSd4arqZXdZieo817fV_W/view?usp=drivesdk',
                     ],
                     [
                         'part' => 2,
                         'units' => [6, 11],
                         'track_count' => 15,
-                        'filename' => 'taqrib_audio_part2_u06_u11.zip',
-                        'size_bytes' => 3795281,
-                        'drive_file_id' => '1JTqTsN01UTiaQY-4HYx_ySrjnDUPO8Mh',
-                        'download_url' => 'https://drive.google.com/uc?export=download&id=1JTqTsN01UTiaQY-4HYx_ySrjnDUPO8Mh',
-                        'view_url' => 'https://drive.google.com/file/d/1JTqTsN01UTiaQY-4HYx_ySrjnDUPO8Mh/view?usp=drivesdk',
+                        'filename' => 'taqrib_audio_male_studio_part2_u06_u11.zip',
+                        'size_bytes' => 3159301,
+                        'drive_file_id' => '1Zp9jcqv_E2-rw2Hba-bU0IXHn6jt7znJ',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1Zp9jcqv_E2-rw2Hba-bU0IXHn6jt7znJ',
+                        'view_url' => 'https://drive.google.com/file/d/1Zp9jcqv_E2-rw2Hba-bU0IXHn6jt7znJ/view?usp=drivesdk',
                     ],
                 ],
             ],
             'ushul_fiqh_sulami' => [
                 'total_tracks' => 168,
+                'total_duration_sec' => 9601.2,
                 'packages' => [
                     [
                         'part' => 1,
                         'units' => [1, 5],
                         'track_count' => 26,
-                        'filename' => 'ushul_audio_part1_u01_u05.zip',
-                        'size_bytes' => 6864147,
-                        'drive_file_id' => '13pdHbn2eOs__LQdkXb5X5HgLUVN4rCzF',
-                        'download_url' => 'https://drive.google.com/uc?export=download&id=13pdHbn2eOs__LQdkXb5X5HgLUVN4rCzF',
-                        'view_url' => 'https://drive.google.com/file/d/13pdHbn2eOs__LQdkXb5X5HgLUVN4rCzF/view?usp=drivesdk',
+                        'filename' => 'ushul_audio_male_studio_part1_u01_u05.zip',
+                        'size_bytes' => 6235964,
+                        'drive_file_id' => '1URE2T9pKigu-s7d8VK9kRDveshVZcKQR',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1URE2T9pKigu-s7d8VK9kRDveshVZcKQR',
+                        'view_url' => 'https://drive.google.com/file/d/1URE2T9pKigu-s7d8VK9kRDveshVZcKQR/view?usp=drivesdk',
                     ],
                     [
                         'part' => 2,
                         'units' => [6, 10],
                         'track_count' => 22,
-                        'filename' => 'ushul_audio_part2_u06_u10.zip',
-                        'size_bytes' => 6187649,
-                        'drive_file_id' => '1H2MbSfVI68XsbEucKLiLNxwvNPjfPtkB',
-                        'download_url' => 'https://drive.google.com/uc?export=download&id=1H2MbSfVI68XsbEucKLiLNxwvNPjfPtkB',
-                        'view_url' => 'https://drive.google.com/file/d/1H2MbSfVI68XsbEucKLiLNxwvNPjfPtkB/view?usp=drivesdk',
+                        'filename' => 'ushul_audio_male_studio_part2_u06_u10.zip',
+                        'size_bytes' => 5299104,
+                        'drive_file_id' => '1CT1Wj1Gj5n-PC2nVmHAz3_ihBEYy0ueQ',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1CT1Wj1Gj5n-PC2nVmHAz3_ihBEYy0ueQ',
+                        'view_url' => 'https://drive.google.com/file/d/1CT1Wj1Gj5n-PC2nVmHAz3_ihBEYy0ueQ/view?usp=drivesdk',
                     ],
                     [
                         'part' => 3,
                         'units' => [11, 13],
                         'track_count' => 23,
-                        'filename' => 'ushul_audio_part3_u11_u13.zip',
-                        'size_bytes' => 5996285,
-                        'drive_file_id' => '1t-kGT6zm1uoQdogT3_nGI4SJwowZ_y_D',
-                        'download_url' => 'https://drive.google.com/uc?export=download&id=1t-kGT6zm1uoQdogT3_nGI4SJwowZ_y_D',
-                        'view_url' => 'https://drive.google.com/file/d/1t-kGT6zm1uoQdogT3_nGI4SJwowZ_y_D/view?usp=drivesdk',
+                        'filename' => 'ushul_audio_male_studio_part3_u11_u13.zip',
+                        'size_bytes' => 5162303,
+                        'drive_file_id' => '1g-QOkJrsrKZTDonZDuith3xrOHr9jeGs',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1g-QOkJrsrKZTDonZDuith3xrOHr9jeGs',
+                        'view_url' => 'https://drive.google.com/file/d/1g-QOkJrsrKZTDonZDuith3xrOHr9jeGs/view?usp=drivesdk',
                     ],
                     [
                         'part' => 4,
                         'units' => [14, 17],
                         'track_count' => 20,
-                        'filename' => 'ushul_audio_part4_u14_u17.zip',
-                        'size_bytes' => 5263947,
-                        'drive_file_id' => '1ooYIrt3oq7TtpWiK_Y1lvMGzBCmj8owt',
-                        'download_url' => 'https://drive.google.com/uc?export=download&id=1ooYIrt3oq7TtpWiK_Y1lvMGzBCmj8owt',
-                        'view_url' => 'https://drive.google.com/file/d/1ooYIrt3oq7TtpWiK_Y1lvMGzBCmj8owt/view?usp=drivesdk',
+                        'filename' => 'ushul_audio_male_studio_part4_u14_u17.zip',
+                        'size_bytes' => 4449986,
+                        'drive_file_id' => '1baVqdDYXQV6Vco2G-TyhR6Z909kFuJRJ',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1baVqdDYXQV6Vco2G-TyhR6Z909kFuJRJ',
+                        'view_url' => 'https://drive.google.com/file/d/1baVqdDYXQV6Vco2G-TyhR6Z909kFuJRJ/view?usp=drivesdk',
                     ],
                     [
                         'part' => 5,
                         'units' => [18, 20],
                         'track_count' => 27,
-                        'filename' => 'ushul_audio_part5_u18_u20.zip',
-                        'size_bytes' => 6900359,
-                        'drive_file_id' => '158OHt4WGBoan_5SY9fKXS2y-Hdra8BdL',
-                        'download_url' => 'https://drive.google.com/uc?export=download&id=158OHt4WGBoan_5SY9fKXS2y-Hdra8BdL',
-                        'view_url' => 'https://drive.google.com/file/d/158OHt4WGBoan_5SY9fKXS2y-Hdra8BdL/view?usp=drivesdk',
+                        'filename' => 'ushul_audio_male_studio_part5_u18_u20.zip',
+                        'size_bytes' => 6092443,
+                        'drive_file_id' => '1B7MtgYxRf1p5tRiDyOamK6VyS298rZpv',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1B7MtgYxRf1p5tRiDyOamK6VyS298rZpv',
+                        'view_url' => 'https://drive.google.com/file/d/1B7MtgYxRf1p5tRiDyOamK6VyS298rZpv/view?usp=drivesdk',
                     ],
                     [
                         'part' => 6,
                         'units' => [21, 25],
                         'track_count' => 22,
-                        'filename' => 'ushul_audio_part6_u21_u25.zip',
-                        'size_bytes' => 5876165,
-                        'drive_file_id' => '1WeLg068J_tIjSN-rKZCG2ObnnJYjgL8I',
-                        'download_url' => 'https://drive.google.com/uc?export=download&id=1WeLg068J_tIjSN-rKZCG2ObnnJYjgL8I',
-                        'view_url' => 'https://drive.google.com/file/d/1WeLg068J_tIjSN-rKZCG2ObnnJYjgL8I/view?usp=drivesdk',
+                        'filename' => 'ushul_audio_male_studio_part6_u21_u25.zip',
+                        'size_bytes' => 5149728,
+                        'drive_file_id' => '1Za3mH4K8RdA3AEc-jn8Ut28jNHNshz_Y',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1Za3mH4K8RdA3AEc-jn8Ut28jNHNshz_Y',
+                        'view_url' => 'https://drive.google.com/file/d/1Za3mH4K8RdA3AEc-jn8Ut28jNHNshz_Y/view?usp=drivesdk',
                     ],
                     [
                         'part' => 7,
                         'units' => [26, 31],
                         'track_count' => 28,
-                        'filename' => 'ushul_audio_part7_u26_u31.zip',
-                        'size_bytes' => 7381487,
-                        'drive_file_id' => '1gBcW3EozYClhRV7zPRot6AIW8dhlJMT7',
-                        'download_url' => 'https://drive.google.com/uc?export=download&id=1gBcW3EozYClhRV7zPRot6AIW8dhlJMT7',
-                        'view_url' => 'https://drive.google.com/file/d/1gBcW3EozYClhRV7zPRot6AIW8dhlJMT7/view?usp=drivesdk',
+                        'filename' => 'ushul_audio_male_studio_part7_u26_u31.zip',
+                        'size_bytes' => 6298362,
+                        'drive_file_id' => '1WbcBQFkepJ9B6AM1HkI408u7ojJAanXR',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1WbcBQFkepJ9B6AM1HkI408u7ojJAanXR',
+                        'view_url' => 'https://drive.google.com/file/d/1WbcBQFkepJ9B6AM1HkI408u7ojJAanXR/view?usp=drivesdk',
                     ],
                 ],
             ],
@@ -869,7 +876,7 @@ function ensureCachedAudioPack(string $fileId, string $fileName): array
         return ['ok' => false, 'status' => 500, 'error' => 'Ekstensi PHP cURL tidak tersedia di server.'];
     }
     $safeName = preg_replace('/[^a-zA-Z0-9._-]/', '_', $fileName);
-    $cacheDir = __DIR__ . '/storage/audio_packs';
+    $cacheDir = __DIR__ . '/storage/audio_packs/' . AUDIO_PACK_CACHE_VERSION;
     if (!is_dir($cacheDir)) {
         @mkdir($cacheDir, 0755, true);
     }
@@ -1166,6 +1173,7 @@ switch ($action) {
 
     case 'audio_manifest': {
         header('Cache-Control: public, max-age=3600');
+        header('X-Audio-Version: ' . AUDIO_PACK_CACHE_VERSION);
         respond(200, array_merge(['ok' => true], getOfficialAudioManifest()));
         break;
     }
@@ -1184,6 +1192,7 @@ switch ($action) {
                 'error' => (string) ($res['error'] ?? 'Gagal mengunduh paket audio dari Google Drive.'),
             ]);
         }
+        header('X-Audio-Version: ' . AUDIO_PACK_CACHE_VERSION);
         $rangeHeader = trim((string) ($_SERVER['HTTP_RANGE'] ?? ''));
         $isHead = ($method === 'HEAD');
         serveLocalAudioFileWithRange((string) $res['path'], 'application/zip', $rangeHeader, $isHead, 86400, $meta['filename']);
@@ -1216,10 +1225,11 @@ switch ($action) {
         $entryName = 'audio/' . $bookId . '/u' . $uPad . '_s' . $sPad . '.mp3';
         $shortName = 'u' . $uPad . '_s' . $sPad . '.mp3';
 
-        $extractDir = __DIR__ . '/storage/audio_packs/extracted';
+        $extractDir = __DIR__ . '/storage/audio_packs/extracted_' . AUDIO_PACK_CACHE_VERSION;
         if (!is_dir($extractDir)) {
             @mkdir($extractDir, 0755, true);
         }
+        header('X-Audio-Version: ' . AUDIO_PACK_CACHE_VERSION);
         $extractedPath = $extractDir . '/' . $bookId . '_u' . $uPad . '_s' . $sPad . '.mp3';
         $rangeHeader = trim((string) ($_SERVER['HTTP_RANGE'] ?? ''));
         $isHead = ($method === 'HEAD');

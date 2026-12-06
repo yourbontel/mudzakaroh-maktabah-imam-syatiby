@@ -22,6 +22,8 @@ class SyncRepository {
 
     companion object {
         const val API_BASE_URL = "https://elmumtaz.web-id.id/mudzakaroh-api/index.php"
+        const val AUDIO_PROXY_BASE_URL = "https://elmumtaz.web-id.id/mudzakaroh-api/audio-proxy.php"
+        const val AUDIO_CACHE_VERSION = "v2_male_studio"
         const val REMOTE_VERSION_URL =
             "https://raw.githubusercontent.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/main/public/version.json"
 
@@ -129,14 +131,23 @@ class SyncRepository {
         fun buildDriveViewUrl(driveFileId: String): String =
             "https://drive.google.com/file/d/$driveFileId/view?usp=sharing"
 
+        fun buildAudioProxyManifestUrl(): String =
+            "$AUDIO_PROXY_BASE_URL?manifest=1&v=${URLEncoder.encode(AUDIO_CACHE_VERSION, "UTF-8")}"
+
+        fun buildAudioProxyPackZipUrl(packDriveFileId: String): String =
+            "$AUDIO_PROXY_BASE_URL?id=${URLEncoder.encode(packDriveFileId, "UTF-8")}&v=${URLEncoder.encode(AUDIO_CACHE_VERSION, "UTF-8")}"
+
+        fun buildAudioProxyTrackStreamUrl(bookId: String, unitNumber: Int, subtopicNumber1Based: Int): String =
+            "$AUDIO_PROXY_BASE_URL?book=${URLEncoder.encode(bookId, "UTF-8")}&unit=$unitNumber&sub=$subtopicNumber1Based&v=${URLEncoder.encode(AUDIO_CACHE_VERSION, "UTF-8")}"
+
         fun buildAudioStreamUrl(driveFileId: String): String =
             "$API_BASE_URL?action=stream_audio&id=${URLEncoder.encode(driveFileId, "UTF-8")}"
 
         fun buildPackAudioStreamUrl(bookId: String, unitNumber: Int, subtopicNumber1Based: Int): String =
-            "$API_BASE_URL?action=stream_pack_audio&book=${URLEncoder.encode(bookId, "UTF-8")}&unit=$unitNumber&sub=$subtopicNumber1Based"
+            "$API_BASE_URL?action=stream_pack_audio&book=${URLEncoder.encode(bookId, "UTF-8")}&unit=$unitNumber&sub=$subtopicNumber1Based&v=${URLEncoder.encode(AUDIO_CACHE_VERSION, "UTF-8")}"
 
         fun buildAudioPackZipUrl(packDriveFileId: String): String =
-            "$API_BASE_URL?action=audio_pack&id=${URLEncoder.encode(packDriveFileId, "UTF-8")}"
+            "$API_BASE_URL?action=audio_pack&id=${URLEncoder.encode(packDriveFileId, "UTF-8")}&v=${URLEncoder.encode(AUDIO_CACHE_VERSION, "UTF-8")}"
 
         fun subtopicAudiosToJson(audios: Map<String, SubtopicAudioEntry>): JSONObject {
             val out = JSONObject()

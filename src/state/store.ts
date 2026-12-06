@@ -50,7 +50,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.12';
+export const APP_VERSION = '2.1.13';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 
 export const FLAG_REASONS = [
@@ -1161,6 +1161,7 @@ export async function initializeApp(): Promise<void> {
   });
 
   try {
+    await audioCache.cleanupLegacy();
     const [catalog, audioManifest] = await Promise.all([
       fetchLibraryCatalog(true),
       loadAudioManifest(),

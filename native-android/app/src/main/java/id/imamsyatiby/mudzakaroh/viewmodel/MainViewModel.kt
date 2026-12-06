@@ -155,7 +155,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         installedMetaMap[bookId] = bookRepo.getInstalledBookMeta(bookId)
                     }
                 }
-                val manifest = withContext(Dispatchers.IO) { audioRepo.loadAudioManifest() }
+                withContext(Dispatchers.IO) { audioRepo.cleanupLegacyCaches() }
+                val manifest = withContext(Dispatchers.IO) { audioRepo.loadAudioManifest(preferNetwork = true) }
                 val (cachedCount, cachedBytes) = withContext(Dispatchers.IO) { audioRepo.getCacheStats() }
                 val cachedIds = withContext(Dispatchers.IO) { audioRepo.listCachedFileIds() }
 

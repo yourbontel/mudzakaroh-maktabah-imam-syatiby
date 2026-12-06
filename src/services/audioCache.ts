@@ -1,8 +1,12 @@
 import JSZip from 'jszip';
 import type { AudioManifest, AudioPackItem, BookData, SubtopicAudioEntry } from '../types/library';
 import { isSafeId } from '../utils/formatters';
+import { AUDIO_CACHE_VERSION, getAudioProxyManifestUrl } from './syncService';
 
-const AUDIO_DB_NAME = 'mudzakaroh_audio_cache_v1';
+export { AUDIO_CACHE_VERSION };
+
+const AUDIO_DB_NAME = `mudzakaroh_audio_cache_${AUDIO_CACHE_VERSION}`;
+const LEGACY_AUDIO_DB_NAMES = ['mudzakaroh_audio_cache_v1'];
 const AUDIO_DB_VERSION = 1;
 const STORE_AUDIO = 'audio_files';
 const MAX_CACHED_AUDIO_BYTES = 45 * 1024 * 1024;
@@ -339,96 +343,174 @@ export const audioCache = {
     } catch {
       // Ignore cache clear failure
     }
+  },
+
+  async cleanupLegacy(): Promise<void> {
+    // Hapus database IndexedDB suara lama (v1) agar audio suara pria studio v2 diunduh bersih
+    if (typeof indexedDB !== 'undefined') {
+      await Promise.all(
+        LEGACY_AUDIO_DB_NAMES.map(
+          (legacyDbName) =>
+            new Promise<void>((resolve) => {
+              try {
+                const req = indexedDB.deleteDatabase(legacyDbName);
+                req.onsuccess = () => resolve();
+                req.onerror = () => resolve();
+                req.onblocked = () => resolve();
+              } catch {
+                resolve();
+              }
+            })
+        )
+      );
+    }
+
+    // Bersihkan juga sisa cache audio v1 di CacheStorage PWA (jika pernah tersimpan)
+    if (typeof caches !== 'undefined') {
+      try {
+        const cacheNames = await caches.keys();
+        await Promise.all(
+          cacheNames.map(async (name) => {
+            const lower = name.toLowerCase();
+            if (lower.includes('audio') && !lower.includes(AUDIO_CACHE_VERSION)) {
+              await caches.delete(name);
+              return;
+            }
+            const cache = await caches.open(name);
+            const requests = await cache.keys();
+            await Promise.all(
+              requests
+                .filter((req) => {
+                  const u = req.url.toLowerCase();
+                  const isAudioAsset =
+                    u.includes('audio_manifest') ||
+                    u.includes('audio-proxy.php') ||
+                    u.includes('action=audio_pack') ||
+                    u.includes('action=stream_pack_audio') ||
+                    u.includes('_audio_part');
+                  return isAudioAsset && !u.includes(AUDIO_CACHE_VERSION);
+                })
+                .map((req) => cache.delete(req))
+            );
+          })
+        );
+      } catch {
+        // Ignore CacheStorage cleanup errors
+      }
+    }
   }
 };
 
 export const DEFAULT_AUDIO_MANIFEST: AudioManifest = {
-  schema_version: '1.0',
+  schema_version: '2.0',
+  cache_version: AUDIO_CACHE_VERSION,
   updated_at: '2026-12-06',
   language: 'ar',
-  format: 'mp3_32kbps_mono_22khz',
+  voice: 'Charon (Studio Male Arabic Fusha)',
+  format: 'mp3_36kbps_mono_24khz',
   total_tracks: 203,
+  total_duration_sec: 11479.0,
   drive_folder_url: 'https://drive.google.com/drive/folders/15FPFDm5wB0s1NcZh5GDMOJGZpeJ0f3nh',
   books: {
     taqrib_dar_taarudh: {
       total_tracks: 35,
+      total_duration_sec: 1877.8,
       packages: [
         {
           part: 1,
           units: [1, 5],
           track_count: 20,
-          filename: 'taqrib_audio_part1_u01_u05.zip',
-          size_bytes: 5146539,
-          drive_file_id: '194a9xJX8Q7UP2jjDb78wZEZIpp9nmbJy'
+          filename: 'taqrib_audio_male_studio_part1_u01_u05.zip',
+          size_bytes: 4365642,
+          drive_file_id: '1Gk7M8x2RAycqSd4arqZXdZieo817fV_W',
+          download_url: 'https://drive.google.com/uc?export=download&id=1Gk7M8x2RAycqSd4arqZXdZieo817fV_W',
+          view_url: 'https://drive.google.com/file/d/1Gk7M8x2RAycqSd4arqZXdZieo817fV_W/view?usp=drivesdk'
         },
         {
           part: 2,
           units: [6, 11],
           track_count: 15,
-          filename: 'taqrib_audio_part2_u06_u11.zip',
-          size_bytes: 3795281,
-          drive_file_id: '1JTqTsN01UTiaQY-4HYx_ySrjnDUPO8Mh'
+          filename: 'taqrib_audio_male_studio_part2_u06_u11.zip',
+          size_bytes: 3159301,
+          drive_file_id: '1Zp9jcqv_E2-rw2Hba-bU0IXHn6jt7znJ',
+          download_url: 'https://drive.google.com/uc?export=download&id=1Zp9jcqv_E2-rw2Hba-bU0IXHn6jt7znJ',
+          view_url: 'https://drive.google.com/file/d/1Zp9jcqv_E2-rw2Hba-bU0IXHn6jt7znJ/view?usp=drivesdk'
         }
       ]
     },
     ushul_fiqh_sulami: {
       total_tracks: 168,
+      total_duration_sec: 9601.2,
       packages: [
         {
           part: 1,
           units: [1, 5],
           track_count: 26,
-          filename: 'ushul_audio_part1_u01_u05.zip',
-          size_bytes: 6864147,
-          drive_file_id: '13pdHbn2eOs__LQdkXb5X5HgLUVN4rCzF'
+          filename: 'ushul_audio_male_studio_part1_u01_u05.zip',
+          size_bytes: 6235964,
+          drive_file_id: '1URE2T9pKigu-s7d8VK9kRDveshVZcKQR',
+          download_url: 'https://drive.google.com/uc?export=download&id=1URE2T9pKigu-s7d8VK9kRDveshVZcKQR',
+          view_url: 'https://drive.google.com/file/d/1URE2T9pKigu-s7d8VK9kRDveshVZcKQR/view?usp=drivesdk'
         },
         {
           part: 2,
           units: [6, 10],
           track_count: 22,
-          filename: 'ushul_audio_part2_u06_u10.zip',
-          size_bytes: 6187649,
-          drive_file_id: '1H2MbSfVI68XsbEucKLiLNxwvNPjfPtkB'
+          filename: 'ushul_audio_male_studio_part2_u06_u10.zip',
+          size_bytes: 5299104,
+          drive_file_id: '1CT1Wj1Gj5n-PC2nVmHAz3_ihBEYy0ueQ',
+          download_url: 'https://drive.google.com/uc?export=download&id=1CT1Wj1Gj5n-PC2nVmHAz3_ihBEYy0ueQ',
+          view_url: 'https://drive.google.com/file/d/1CT1Wj1Gj5n-PC2nVmHAz3_ihBEYy0ueQ/view?usp=drivesdk'
         },
         {
           part: 3,
           units: [11, 13],
           track_count: 23,
-          filename: 'ushul_audio_part3_u11_u13.zip',
-          size_bytes: 5996285,
-          drive_file_id: '1t-kGT6zm1uoQdogT3_nGI4SJwowZ_y_D'
+          filename: 'ushul_audio_male_studio_part3_u11_u13.zip',
+          size_bytes: 5162303,
+          drive_file_id: '1g-QOkJrsrKZTDonZDuith3xrOHr9jeGs',
+          download_url: 'https://drive.google.com/uc?export=download&id=1g-QOkJrsrKZTDonZDuith3xrOHr9jeGs',
+          view_url: 'https://drive.google.com/file/d/1g-QOkJrsrKZTDonZDuith3xrOHr9jeGs/view?usp=drivesdk'
         },
         {
           part: 4,
           units: [14, 17],
           track_count: 20,
-          filename: 'ushul_audio_part4_u14_u17.zip',
-          size_bytes: 5263947,
-          drive_file_id: '1ooYIrt3oq7TtpWiK_Y1lvMGzBCmj8owt'
+          filename: 'ushul_audio_male_studio_part4_u14_u17.zip',
+          size_bytes: 4449986,
+          drive_file_id: '1baVqdDYXQV6Vco2G-TyhR6Z909kFuJRJ',
+          download_url: 'https://drive.google.com/uc?export=download&id=1baVqdDYXQV6Vco2G-TyhR6Z909kFuJRJ',
+          view_url: 'https://drive.google.com/file/d/1baVqdDYXQV6Vco2G-TyhR6Z909kFuJRJ/view?usp=drivesdk'
         },
         {
           part: 5,
           units: [18, 20],
           track_count: 27,
-          filename: 'ushul_audio_part5_u18_u20.zip',
-          size_bytes: 6900359,
-          drive_file_id: '158OHt4WGBoan_5SY9fKXS2y-Hdra8BdL'
+          filename: 'ushul_audio_male_studio_part5_u18_u20.zip',
+          size_bytes: 6092443,
+          drive_file_id: '1B7MtgYxRf1p5tRiDyOamK6VyS298rZpv',
+          download_url: 'https://drive.google.com/uc?export=download&id=1B7MtgYxRf1p5tRiDyOamK6VyS298rZpv',
+          view_url: 'https://drive.google.com/file/d/1B7MtgYxRf1p5tRiDyOamK6VyS298rZpv/view?usp=drivesdk'
         },
         {
           part: 6,
           units: [21, 25],
           track_count: 22,
-          filename: 'ushul_audio_part6_u21_u25.zip',
-          size_bytes: 5876165,
-          drive_file_id: '1WeLg068J_tIjSN-rKZCG2ObnnJYjgL8I'
+          filename: 'ushul_audio_male_studio_part6_u21_u25.zip',
+          size_bytes: 5149728,
+          drive_file_id: '1Za3mH4K8RdA3AEc-jn8Ut28jNHNshz_Y',
+          download_url: 'https://drive.google.com/uc?export=download&id=1Za3mH4K8RdA3AEc-jn8Ut28jNHNshz_Y',
+          view_url: 'https://drive.google.com/file/d/1Za3mH4K8RdA3AEc-jn8Ut28jNHNshz_Y/view?usp=drivesdk'
         },
         {
           part: 7,
           units: [26, 31],
           track_count: 28,
-          filename: 'ushul_audio_part7_u26_u31.zip',
-          size_bytes: 7381487,
-          drive_file_id: '1gBcW3EozYClhRV7zPRot6AIW8dhlJMT7'
+          filename: 'ushul_audio_male_studio_part7_u26_u31.zip',
+          size_bytes: 6298362,
+          drive_file_id: '1WbcBQFkepJ9B6AM1HkI408u7ojJAanXR',
+          download_url: 'https://drive.google.com/uc?export=download&id=1WbcBQFkepJ9B6AM1HkI408u7ojJAanXR',
+          view_url: 'https://drive.google.com/file/d/1WbcBQFkepJ9B6AM1HkI408u7ojJAanXR/view?usp=drivesdk'
         }
       ]
     }
@@ -447,7 +529,7 @@ export function parseUnitNumberFromId(unitId: string, fallback = 0): number {
 export function packTrackCacheKey(bookId: string, unitNumber: number, subtopicIndex: number): string {
   const uPad = String(Math.max(1, unitNumber)).padStart(2, '0');
   const sPad = String(Math.max(1, subtopicIndex + 1)).padStart(2, '0');
-  return `pack_${bookId}_u${uPad}_s${sPad}`;
+  return `pack_v2_${bookId}_u${uPad}_s${sPad}`;
 }
 
 export function findAudioPackForUnit(
@@ -468,22 +550,57 @@ export function findAudioPackForUnit(
   return null;
 }
 
+function isV2AudioManifest(json: unknown): json is AudioManifest {
+  if (!json || typeof json !== 'object') return false;
+  const m = json as AudioManifest;
+  if (!m.books || typeof m.books !== 'object') return false;
+  const schemaVer = String(m.schema_version || '');
+  const format = String(m.format || '');
+  const voice = String(m.voice || '').toLowerCase();
+  return schemaVer.startsWith('2.') || format === 'mp3_36kbps_mono_24khz' || voice.includes('charon');
+}
+
 export async function loadAudioManifest(): Promise<AudioManifest> {
+  // 1. Utamakan manifest v2 terbaru dari endpoint audio-proxy.php?manifest=1
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const proxyRes = await fetch(getAudioProxyManifestUrl(), {
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      if (proxyRes.ok) {
+        const json = await proxyRes.json();
+        if (isV2AudioManifest(json)) {
+          return json;
+        }
+      }
+    } catch {
+      // Fallback ke manifest lokal v2 jika offline atau proxy belum aktif
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // 2. Fallback ke file manifest lokal v2 yang dibundel di ./data/audio_manifest.json
   try {
-    const res = await fetch('./data/audio_manifest.json', { cache: 'no-cache' });
+    const res = await fetch(`./data/audio_manifest.json?v=${encodeURIComponent(AUDIO_CACHE_VERSION)}`, {
+      cache: 'no-cache'
+    });
     if (res.ok) {
-      const json = (await res.json()) as AudioManifest;
-      if (json && json.books && typeof json.books === 'object') {
+      const json = await res.json();
+      if (isV2AudioManifest(json)) {
         return json;
       }
     }
   } catch {
-    // Fallback to built-in verified manifest
+    // Fallback to built-in verified v2 manifest
   }
   return DEFAULT_AUDIO_MANIFEST;
 }
 
-const PACK_TRACK_NAME_RE = /u(\d{1,3})_s(\d{1,3})\.mp3$/i;
+const PACK_TRACK_PATH_RE = /(?:^|\/)(?:audio\/([a-zA-Z0-9_-]+)\/)?u(\d{1,3})_s(\d{1,3})\.mp3$/i;
 
 export async function downloadAndUnpackAudioPack(
   packZipUrl: string,
@@ -498,6 +615,10 @@ export async function downloadAndUnpackAudioPack(
 
   const arrayBuf = await res.arrayBuffer();
   if (signal?.aborted || arrayBuf.byteLength < 100) return null;
+  const head = new Uint8Array(arrayBuf, 0, 4);
+  if (head[0] !== 0x50 || head[1] !== 0x4b || head[2] !== 0x03 || head[3] !== 0x04) {
+    return null;
+  }
 
   const zip = await JSZip.loadAsync(arrayBuf);
   let targetBlob: Blob | null = null;
@@ -505,10 +626,12 @@ export async function downloadAndUnpackAudioPack(
   const entries = Object.values(zip.files);
   for (const file of entries) {
     if (file.dir) continue;
-    const m = file.name.match(PACK_TRACK_NAME_RE);
+    const m = file.name.match(PACK_TRACK_PATH_RE);
     if (!m) continue;
-    const uNum = parseInt(m[1], 10);
-    const sNum = parseInt(m[2], 10);
+    const entryBookId = m[1] || '';
+    if (entryBookId && entryBookId.toLowerCase() !== bookId.toLowerCase()) continue;
+    const uNum = parseInt(m[2], 10);
+    const sNum = parseInt(m[3], 10);
     if (!Number.isFinite(uNum) || !Number.isFinite(sNum) || uNum < 1 || sNum < 1) continue;
 
     const blob = await file.async('blob');

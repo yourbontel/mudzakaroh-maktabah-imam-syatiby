@@ -19,13 +19,17 @@ import java.util.zip.ZipInputStream
 class AudioRepository(private val context: Context) {
 
     companion object {
-        private const val AUDIO_CACHE_DIR = "maktabah_audio_cache"
+        const val AUDIO_CACHE_VERSION = SyncRepository.AUDIO_CACHE_VERSION
+        private const val AUDIO_CACHE_DIR = "maktabah_audio_cache_${SyncRepository.AUDIO_CACHE_VERSION}"
+        private const val MANIFEST_CACHE_FILE = "audio_manifest_${SyncRepository.AUDIO_CACHE_VERSION}.json"
+        private val LEGACY_AUDIO_CACHE_DIRS = listOf("maktabah_audio_cache")
         private const val MAX_AUDIO_BYTES = 45L * 1024L * 1024L
         private const val MAX_PACK_ZIP_BYTES = 25L * 1024L * 1024L
         private const val MAX_SINGLE_TRACK_BYTES = 15L * 1024L * 1024L
         private const val MAX_REDIRECTS = 6
         private val SAFE_DRIVE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{10,80}$")
-        private val PACK_TRACK_NAME_REGEX = Regex("u(\\d{1,3})_s(\\d{1,3})\\.mp3$", RegexOption.IGNORE_CASE)
+        private val PACK_TRACK_PATH_REGEX =
+            Regex("(?:^|/)(?:audio/([a-zA-Z0-9_-]+)/)?u(\\d{1,3})_s(\\d{1,3})\\.mp3$", RegexOption.IGNORE_CASE)
         private val UNIT_DIGITS_REGEX = Regex("(\\d+)")
 
         fun parseUnitNumber(unitId: String, fallback: Int = 0): Int {
@@ -36,7 +40,7 @@ class AudioRepository(private val context: Context) {
         fun packTrackCacheKey(bookId: String, unitNumber: Int, subtopicIndex: Int): String {
             val uPad = String.format(Locale.US, "%02d", unitNumber.coerceAtLeast(1))
             val sPad = String.format(Locale.US, "%02d", (subtopicIndex + 1).coerceAtLeast(1))
-            return "pack_${bookId}_u${uPad}_s${sPad}"
+            return "pack_v2_${bookId}_u${uPad}_s${sPad}"
         }
 
         fun findPackForUnit(manifest: AudioManifest, bookId: String, unitNumber: Int): AudioPackItem? {
@@ -49,11 +53,30 @@ class AudioRepository(private val context: Context) {
     private val cacheRootDir: File
         get() = File(context.filesDir, AUDIO_CACHE_DIR).apply { mkdirs() }
 
-    fun loadAudioManifest(): AudioManifest {
+    fun cleanupLegacyCaches() {
+        LEGACY_AUDIO_CACHE_DIRS.forEach { legacyDirName ->
+            val dir = File(context.filesDir, legacyDirName)
+            if (dir.exists()) {
+                runCatching { dir.deleteRecursively() }
+            }
+        }
+        val legacyManifest = File(context.filesDir, "audio_manifest.json")
+        if (legacyManifest.exists()) {
+            runCatching { legacyManifest.delete() }
+        }
+    }
+
+    private fun isV2Manifest(manifest: AudioManifest): Boolean {
+        if (manifest.books.isEmpty()) return false
+        return manifest.schemaVersion.startsWith("2.") ||
+            manifest.format.equals("mp3_36kbps_mono_24khz", ignoreCase = true) ||
+            manifest.voice.contains("charon", ignoreCase = true)
+    }
+
+    private fun parseAudioManifestJson(raw: String): AudioManifest? {
         return try {
-            val raw = context.assets.open("data/audio_manifest.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
             val root = JSONObject(raw)
-            val booksObj = root.optJSONObject("books") ?: JSONObject()
+            val booksObj = root.optJSONObject("books") ?: return null
             val booksMap = mutableMapOf<String, BookAudioPackConfig>()
             for (bookId in booksObj.keys()) {
                 val bObj = booksObj.optJSONObject(bookId) ?: continue
@@ -83,16 +106,97 @@ class AudioRepository(private val context: Context) {
                 if (pkgs.isNotEmpty()) {
                     booksMap[bookId] = BookAudioPackConfig(
                         totalTracks = bObj.optInt("total_tracks", pkgs.sumOf { it.trackCount }),
+                        totalDurationSec = bObj.optDouble("total_duration_sec", 0.0),
                         packages = pkgs
                     )
                 }
             }
+            if (booksMap.isEmpty()) return null
             AudioManifest(
+                schemaVersion = root.optString("schema_version", "1.0"),
                 updatedAt = root.optString("updated_at", ""),
+                voice = root.optString("voice", ""),
+                format = root.optString("format", ""),
                 totalTracks = root.optInt("total_tracks", booksMap.values.sumOf { it.totalTracks }),
+                totalDurationSec = root.optDouble("total_duration_sec", 0.0),
                 driveFolderUrl = root.optString("drive_folder_url", ""),
                 books = booksMap
             )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchManifestJsonUrl(startUrl: String): String {
+        var currentUrl = startUrl
+        var redirects = 0
+        while (redirects <= MAX_REDIRECTS) {
+            require(BookRepository.isAllowedHttpsUrl(currentUrl)) {
+                "URL manifest audio tidak diizinkan"
+            }
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 5000
+                readTimeout = 6000
+                useCaches = false
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "MudzakarohAndroid/2.1")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            try {
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val loc = conn.getHeaderField("Location")
+                        ?: throw IllegalStateException("Redirect manifest tanpa tujuan")
+                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    redirects++
+                    continue
+                }
+                if (code !in 200..299) {
+                    throw IllegalStateException("HTTP $code saat mengambil manifest audio")
+                }
+                return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw IllegalStateException("Terlalu banyak redirect saat mengambil manifest audio")
+    }
+
+    fun loadAudioManifest(preferNetwork: Boolean = true): AudioManifest {
+        val cachedManifestFile = File(context.filesDir, MANIFEST_CACHE_FILE)
+
+        // 1. Utamakan manifest v2 dari endpoint audio-proxy.php?manifest=1
+        if (preferNetwork) {
+            try {
+                val rawRemote = fetchManifestJsonUrl(SyncRepository.buildAudioProxyManifestUrl())
+                val parsed = parseAudioManifestJson(rawRemote)
+                if (parsed != null && isV2Manifest(parsed)) {
+                    runCatching { cachedManifestFile.writeText(rawRemote, Charsets.UTF_8) }
+                    return parsed
+                }
+            } catch (_: Exception) {
+                // Fallback ke cache lokal / asset APK
+            }
+        }
+
+        // 2. Fallback ke salinan manifest v2 lokal
+        if (cachedManifestFile.exists()) {
+            try {
+                val parsed = parseAudioManifestJson(cachedManifestFile.readText(Charsets.UTF_8))
+                if (parsed != null && isV2Manifest(parsed)) {
+                    return parsed
+                }
+            } catch (_: Exception) {
+                // Fallback ke asset bawaan APK
+            }
+        }
+
+        // 3. Fallback ke asset bawaan APK (assets/data/audio_manifest.json versi v2)
+        return try {
+            val raw = context.assets.open("data/audio_manifest.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            parseAudioManifestJson(raw) ?: AudioManifest()
         } catch (_: Exception) {
             AudioManifest()
         }
@@ -152,19 +256,20 @@ class AudioRepository(private val context: Context) {
         getCachedFile(cacheKey)?.let { return@withContext it to true }
 
         val target = safeAudioFile(cacheKey)
-        // 1. Coba unduh cepat 1 track MP3 (~300 KB) dari endpoint server cPanel
+        // 1. Coba unduh cepat 1 track MP3 v2 (~200 KB) dari endpoint audio-proxy.php
         try {
-            val singleUrl = SyncRepository.buildPackAudioStreamUrl(bookId, unitNumber, subtopicIndex + 1)
+            val singleUrl = SyncRepository.buildAudioProxyTrackStreamUrl(bookId, unitNumber, subtopicIndex + 1)
             downloadUrlToFile(singleUrl, target)
             return@withContext target to false
         } catch (_: Exception) {
-            // Lanjut ke fallback paket ZIP langsung dari Google Drive / proxy
+            // Lanjut ke fallback paket ZIP v2 via audio-proxy.php / Google Drive langsung
         }
 
-        // 2. Fallback: unduh paket ZIP (~5 MB) lalu ekstrak seluruh track unit tersebut ke cache offline
+        // 2. Fallback: unduh paket ZIP v2 (~4-6 MB) lalu ekstrak seluruh track unit tersebut ke cache offline
         require(SAFE_DRIVE_ID_REGEX.matches(packDriveFileId)) { "ID paket audio tidak valid" }
         val tmpZip = File(cacheRootDir, "pack_${packDriveFileId}.zip.tmp")
         val packCandidates = listOf(
+            SyncRepository.buildAudioProxyPackZipUrl(packDriveFileId),
             "https://drive.usercontent.google.com/download?id=$packDriveFileId&export=download&confirm=t",
             SyncRepository.buildAudioPackZipUrl(packDriveFileId),
             "https://drive.google.com/uc?export=download&confirm=t&id=$packDriveFileId"
@@ -207,11 +312,13 @@ class AudioRepository(private val context: Context) {
             var count = 0
             while (entry != null && count < 200) {
                 if (!entry.isDirectory) {
-                    val m = PACK_TRACK_NAME_REGEX.find(entry.name)
+                    val m = PACK_TRACK_PATH_REGEX.find(entry.name)
                     if (m != null) {
-                        val uNum = m.groupValues[1].toIntOrNull() ?: 0
-                        val sNum = m.groupValues[2].toIntOrNull() ?: 0
-                        if (uNum >= 1 && sNum >= 1) {
+                        val entryBookId = m.groupValues[1]
+                        val uNum = m.groupValues[2].toIntOrNull() ?: 0
+                        val sNum = m.groupValues[3].toIntOrNull() ?: 0
+                        val bookMatches = entryBookId.isEmpty() || entryBookId.equals(bookId, ignoreCase = true)
+                        if (bookMatches && uNum >= 1 && sNum >= 1) {
                             val key = packTrackCacheKey(bookId, uNum, sNum - 1)
                             val dest = safeAudioFile(key)
                             val tmpOut = File(cacheRootDir, "${dest.name}.tmp")

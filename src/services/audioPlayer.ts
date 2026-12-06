@@ -1,6 +1,11 @@
 import type { AudioPlaybackStatus, SubtopicAudioEntry } from '../types/library';
 import { audioCache, downloadAndUnpackAudioPack, formatAudioTime } from './audioCache';
-import { getAudioPackZipUrl, getAudioStreamUrl, getPackAudioStreamUrl } from './syncService';
+import {
+  getAudioPackZipUrl,
+  getAudioProxyPackUrl,
+  getAudioProxyTrackUrl,
+  getAudioStreamUrl
+} from './syncService';
 
 export const AUDIO_SPEED_STEPS = [0.75, 1, 1.25, 1.5] as const;
 
@@ -202,7 +207,7 @@ class WebAudioPlayerController {
 
     const packId = track.entry.packDriveFileId || '';
     const streamUrl = packId
-      ? getPackAudioStreamUrl(
+      ? getAudioProxyTrackUrl(
           track.entry.bookId,
           track.entry.unitNumber || track.unitNumber,
           track.entry.subtopicIndex + 1
@@ -225,19 +230,24 @@ class WebAudioPlayerController {
     } catch {
       if (seq !== this.loadSeq) return;
       if (packId) {
-        // Fallback: unduh paket ZIP (~5 MB) via proxy API lalu ekstrak seluruh track unit tersebut ke IndexedDB
+        // Fallback: unduh paket ZIP v2 (~4-6 MB) via audio-proxy.php / API lalu ekstrak seluruh track ke IndexedDB
         const controller = new AbortController();
         this.cacheAbort = controller;
         this.snapshot.status = 'loading';
         this.snapshot.isCaching = true;
         this.emitStateChange();
+        const zipCandidates = [getAudioProxyPackUrl(packId), getAudioPackZipUrl(packId)];
         try {
-          const blob = await downloadAndUnpackAudioPack(
-            getAudioPackZipUrl(packId),
-            track.entry.bookId,
-            cacheKey,
-            controller.signal
-          );
+          let blob: Blob | null = null;
+          for (const zipUrl of zipCandidates) {
+            if (controller.signal.aborted || seq !== this.loadSeq) break;
+            try {
+              blob = await downloadAndUnpackAudioPack(zipUrl, track.entry.bookId, cacheKey, controller.signal);
+              if (blob && blob.size > 0) break;
+            } catch {
+              // Coba kandidat proxy berikutnya
+            }
+          }
           if (seq !== this.loadSeq) return;
           this.snapshot.isCaching = false;
           this.onCacheUpdated?.();
