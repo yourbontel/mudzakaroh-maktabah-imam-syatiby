@@ -90,7 +90,13 @@ data class LibraryCatalog(
 data class Subtopic(
     val titleAr: String,
     val titleId: String,
-    val bookPage: Int
+    val bookPage: Int,
+    val audioId: String = "",
+    val audioUrl: String = "",
+    val durationSec: Int = 0,
+    val audioScriptAr: String = "",
+    val audioSummaryId: String = "",
+    val audioVoice: String = ""
 )
 
 data class BookPage(

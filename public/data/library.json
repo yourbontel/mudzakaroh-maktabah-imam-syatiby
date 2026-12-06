@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "app_name": "Mudzakaroh Maktabah Imam Syatiby",
-  "updated_at": "2026-12-02",
+  "updated_at": "2026-12-06",
   "categories": [
     "Ushul Fikih",
     "Aqidah"
@@ -18,18 +18,20 @@
       "stats": {
         "total_modules": 7,
         "total_units": 31,
+        "total_subtopics": 168,
         "total_book_pages": 517,
         "total_exercises": 258,
         "exercise_distribution": "proportional_by_unit_density (5 to 21 per unit)"
       },
       "package": {
-        "filename": "ushul_fiqh_app_data_v2.2.zip",
-        "data_version": "2.2",
-        "size_kb": 802,
-        "url": "./data/ushul_fiqh_app_data_v2.2.zip",
-        "drive_file_id": "1SUHoZxZdCfs3hvwciL9bydlPL7ETlHmx",
-        "download_url": "https://drive.google.com/uc?export=download&id=1SUHoZxZdCfs3hvwciL9bydlPL7ETlHmx",
-        "view_url": "https://drive.google.com/file/d/1SUHoZxZdCfs3hvwciL9bydlPL7ETlHmx/view?usp=drivesdk"
+        "filename": "ushul_fiqh_app_data_v2.4.zip",
+        "data_version": "2.4",
+        "size_kb": 934,
+        "url": "./data/ushul_fiqh_app_data_v2.4.zip",
+        "drive_file_id": "1HZNdw8DBsFRi0kgcF3BnY_MYDNk6oDqO",
+        "download_url": "https://drive.google.com/uc?export=download&id=1HZNdw8DBsFRi0kgcF3BnY_MYDNk6oDqO",
+        "view_url": "https://drive.google.com/file/d/1HZNdw8DBsFRi0kgcF3BnY_MYDNk6oDqO/view?usp=drivesdk",
+        "sha256": "cedc0ab1244bdd10246e9273ce51fe8926fa4e822bda1370143a6d57949b4401"
       }
     },
     {
@@ -49,13 +51,14 @@
         "exercise_distribution": "proportional_by_unit_density (5 to 12 per unit)"
       },
       "package": {
-        "filename": "taqrib_dar_taarudh_app_data_v2.1.zip",
-        "data_version": "2.1",
-        "size_kb": 239,
-        "url": "./data/taqrib_dar_taarudh_app_data_v2.1.zip",
-        "drive_file_id": "1PagRT6YKYNNJEPPdXbxmYQepzAC16W99",
-        "download_url": "https://drive.google.com/uc?export=download&id=1PagRT6YKYNNJEPPdXbxmYQepzAC16W99",
-        "view_url": "https://drive.google.com/file/d/1PagRT6YKYNNJEPPdXbxmYQepzAC16W99/view?usp=drivesdk"
+        "filename": "taqrib_dar_taarudh_app_data_v2.3.zip",
+        "data_version": "2.3",
+        "size_kb": 268,
+        "url": "./data/taqrib_dar_taarudh_app_data_v2.3.zip",
+        "drive_file_id": "14M7tnY-qY3j5PmHoh9yQOpIQr2fiacFm",
+        "download_url": "https://drive.google.com/uc?export=download&id=14M7tnY-qY3j5PmHoh9yQOpIQr2fiacFm",
+        "view_url": "https://drive.google.com/file/d/14M7tnY-qY3j5PmHoh9yQOpIQr2fiacFm/view?usp=drivesdk",
+        "sha256": "1b3e089b92417305f0d27e8c398ca980f3599bc003130111ba33be42a15592e0"
       }
     }
   ]

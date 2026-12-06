@@ -9,6 +9,12 @@ export interface BookPackageMeta {
   sha256?: string;
 }
 
+export interface InstalledBookMeta {
+  filename: string;
+  data_version: string;
+  size_kb: number;
+}
+
 export interface BookCatalogStats {
   total_modules: number;
   total_units: number;
@@ -43,6 +49,13 @@ export interface Subtopic {
   title_ar: string;
   title_id: string;
   book_page: number;
+  audio_id?: string;
+  audio_url?: string;
+  duration_sec?: number;
+  estimated_duration_sec?: number;
+  audio_script_ar?: string;
+  audio_summary_id?: string;
+  audio_voice?: string;
 }
 
 export interface BookPage {

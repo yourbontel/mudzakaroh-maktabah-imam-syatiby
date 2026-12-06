@@ -1,9 +1,10 @@
 import JSZip from 'jszip';
-import type { BookData, BookMeta, BookToc, LibraryCatalog, UnitData } from '../types/library';
+import type { BookData, BookMeta, BookToc, InstalledBookMeta, LibraryCatalog, UnitData } from '../types/library';
 import { isSafeId } from '../utils/formatters';
 import { bookStorage } from './bookStorage';
 
-const CATALOG_CACHE_KEY = 'mudzakaroh_catalog_cache_v1';
+const CATALOG_CACHE_KEY = 'mudzakaroh_catalog_cache_v2';
+const LEGACY_CATALOG_CACHE_KEY = 'mudzakaroh_catalog_cache_v1';
 const DEFAULT_LOCAL_CATALOG_URL = './data/library.json';
 
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
@@ -43,6 +44,11 @@ export function getCatalogUrl(): string {
 }
 
 export async function fetchLibraryCatalog(preferNetwork = true): Promise<LibraryCatalog> {
+  try {
+    localStorage.removeItem(LEGACY_CATALOG_CACHE_KEY);
+  } catch {
+    // Ignore storage cleanup error
+  }
   const url = getCatalogUrl();
   if (preferNetwork) {
     try {
@@ -263,7 +269,12 @@ export async function downloadAndExtractBook(
   }
 
   const bookData: BookData = { toc, units };
-  await bookStorage.saveBook(book.book_id, bookData);
+  const pkgMeta: InstalledBookMeta = {
+    filename: book.package.filename || '',
+    data_version: book.package.data_version || '',
+    size_kb: book.package.size_kb || 0
+  };
+  await bookStorage.saveBook(book.book_id, bookData, pkgMeta);
   onProgress?.(100);
   return bookData;
 }

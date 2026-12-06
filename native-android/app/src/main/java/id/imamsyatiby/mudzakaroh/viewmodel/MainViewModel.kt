@@ -181,6 +181,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
+                // Otomatis mutakhirkan data kitab offline lama (mis. v2.2/v2.1 -> v2.4/v2.3) dari paket terbaru
+                val outdatedBooks = catalog.books.filter { book ->
+                    loadedMap.containsKey(book.bookId) && hasBookDataUpdate(book)
+                }
+                if (outdatedBooks.isNotEmpty()) {
+                    viewModelScope.launch {
+                        outdatedBooks.forEach { meta ->
+                            runCatching {
+                                val refreshed = bookRepo.downloadAndExtractBook(meta) {}
+                                val newMeta = InstalledBookMeta(
+                                    filename = meta.pkg.filename,
+                                    sizeKb = meta.pkg.sizeKb,
+                                    dataVersion = meta.pkg.dataVersion
+                                )
+                                _uiState.update { cur ->
+                                    cur.copy(
+                                        booksData = cur.booksData + (meta.bookId to refreshed),
+                                        downloadedBooks = cur.downloadedBooks + meta.bookId,
+                                        installedBookMeta = cur.installedBookMeta + (meta.bookId to newMeta)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 val st = _uiState.value
                 if (st.currentUser != null && st.authToken.isNotBlank()) {
                     syncProgressNow(forcePull = true)
@@ -2076,12 +2102,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (subtopicIndex < 0) return null
         val st = _uiState.value
         val key = subtopicAudioKey(bookId, unitId, subtopicIndex)
+        val unit = st.booksData[bookId]?.units?.get(unitId)
+        val sub = unit?.subtopics?.getOrNull(subtopicIndex)
+        val subDuration = sub?.durationSec ?: 0
+        val subTranscriptAr = sub?.audioScriptAr.orEmpty().trim()
         val custom = st.accessConfig.subtopicAudios[key]
         if (custom != null && custom.driveFileId.isNotBlank()) {
-            return custom
+            return custom.copy(
+                durationSec = if (custom.durationSec > 0) custom.durationSec else subDuration,
+                summaryTextAr = custom.summaryTextAr.ifBlank { subTranscriptAr }
+            )
         }
 
-        val unit = st.booksData[bookId]?.units?.get(unitId)
         val unitNum = when {
             unitNumberHint >= 1 -> unitNumberHint
             unit != null && unit.unitNumber >= 1 -> unit.unitNumber
@@ -2091,7 +2123,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (unit != null && subtopicIndex >= unit.subtopics.size) return null
 
         val pkg = AudioRepository.findPackForUnit(st.audioManifest, bookId, unitNum) ?: return null
-        val sub = unit?.subtopics?.getOrNull(subtopicIndex)
         return SubtopicAudioEntry(
             bookId = bookId,
             unitId = unitId,
@@ -2102,6 +2133,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             unitNumber = unitNum,
             titleAr = sub?.titleAr.orEmpty(),
             titleId = sub?.titleId ?: "Sub-bab ${subtopicIndex + 1}",
+            durationSec = subDuration,
+            summaryTextAr = subTranscriptAr,
             updatedAt = st.audioManifest.updatedAt,
             updatedBy = "Paket Resmi"
         )

@@ -10,7 +10,7 @@ import {
   parseUnitNumberFromId
 } from '../services/audioCache';
 import { audioPlayer } from '../services/audioPlayer';
-import { bookStorage } from '../services/bookStorage';
+import { bookStorage, isBookDataOutdated } from '../services/bookStorage';
 import { downloadAndExtractBook, fetchLibraryCatalog } from '../services/libraryService';
 import {
   ApiHttpError,
@@ -33,6 +33,7 @@ import type {
   BookmarkItem,
   CurrentUser,
   FlaggedQuestionItem,
+  InstalledBookMeta,
   KajianMarkerKind,
   KajianSentenceLang,
   LeaderboardEntry,
@@ -50,7 +51,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.13';
+export const APP_VERSION = '2.1.14';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 
 export const FLAG_REASONS = [
@@ -141,6 +142,7 @@ export interface AppState {
   translateAllQuiz: boolean;
   translatedQuestions: Record<string, boolean>;
   downloadedBooks: Set<string>;
+  installedBookMeta: Record<string, InstalledBookMeta>;
   downloadingBookId: string | null;
   downloadProgress: number;
   downloadError: string;
@@ -247,6 +249,7 @@ export const state: AppState = {
   translateAllQuiz: typeof saved?.translateAllQuiz === 'boolean' ? saved.translateAllQuiz : false,
   translatedQuestions: {},
   downloadedBooks: new Set(),
+  installedBookMeta: {},
   downloadingBookId: null,
   downloadProgress: 0,
   downloadError: '',
@@ -1123,17 +1126,40 @@ export async function hydrateDownloadedBooks(): Promise<void> {
   state.downloadedBooks = new Set(storedIds);
   await Promise.all(
     storedIds.map(async (bookId) => {
-      if (!state.booksData[bookId]) {
-        const data = await bookStorage.loadBook(bookId);
-        if (data) {
-          state.booksData[bookId] = data;
-        } else {
-          state.downloadedBooks.delete(bookId);
+      const loaded = await bookStorage.loadBookWithMeta(bookId);
+      if (loaded) {
+        if (!state.booksData[bookId]) {
+          state.booksData[bookId] = loaded.data;
         }
+        if (loaded.pkgMeta) {
+          state.installedBookMeta[bookId] = loaded.pkgMeta;
+        }
+      } else {
+        state.downloadedBooks.delete(bookId);
+        delete state.installedBookMeta[bookId];
       }
     })
   );
   saveState();
+}
+
+async function autoRefreshOutdatedDownloadedBooks(catalog: LibraryCatalog): Promise<void> {
+  for (const meta of catalog.books) {
+    if (!state.downloadedBooks.has(meta.book_id)) continue;
+    if (!isBookDataOutdated(state.installedBookMeta[meta.book_id], meta)) continue;
+    try {
+      const refreshed = await downloadAndExtractBook(meta);
+      state.booksData[meta.book_id] = refreshed;
+      state.installedBookMeta[meta.book_id] = {
+        filename: meta.package.filename || '',
+        data_version: meta.package.data_version || '',
+        size_kb: meta.package.size_kb || 0
+      };
+      notifyRender();
+    } catch {
+      // Tetap gunakan salinan offline yang ada jika gagal menyegarkan
+    }
+  }
 }
 
 export async function initializeApp(): Promise<void> {
@@ -1176,6 +1202,9 @@ export async function initializeApp(): Promise<void> {
     state.loadError = '';
     notifyRender();
 
+    // Otomatis perbarui kitab offline lama (mis. v2.2/v2.1 -> v2.4/v2.3) di latar belakang
+    void autoRefreshOutdatedDownloadedBooks(catalog);
+
     // Background cloud sync on startup
     if (state.authToken && state.currentUser) {
       void syncProgressNow(true);
@@ -1210,6 +1239,11 @@ export async function openBook(bookId: string): Promise<void> {
       });
       state.booksData[bookId] = data;
       state.downloadedBooks.add(bookId);
+      state.installedBookMeta[bookId] = {
+        filename: meta.package.filename || '',
+        data_version: meta.package.data_version || '',
+        size_kb: meta.package.size_kb || 0
+      };
       state.downloadingBookId = null;
       state.downloadProgress = 0;
       saveState();
@@ -1224,14 +1258,32 @@ export async function openBook(bookId: string): Promise<void> {
   }
 
   if (!state.booksData[bookId]) {
-    const cached = await bookStorage.loadBook(bookId);
+    const cached = await bookStorage.loadBookWithMeta(bookId);
     if (cached) {
-      state.booksData[bookId] = cached;
+      state.booksData[bookId] = cached.data;
+      if (cached.pkgMeta) {
+        state.installedBookMeta[bookId] = cached.pkgMeta;
+      }
     } else {
       state.downloadedBooks.delete(bookId);
+      delete state.installedBookMeta[bookId];
       saveState();
       await openBook(bookId);
       return;
+    }
+  }
+
+  if (isBookDataOutdated(state.installedBookMeta[bookId], meta)) {
+    try {
+      const refreshed = await downloadAndExtractBook(meta);
+      state.booksData[bookId] = refreshed;
+      state.installedBookMeta[bookId] = {
+        filename: meta.package.filename || '',
+        data_version: meta.package.data_version || '',
+        size_kb: meta.package.size_kb || 0
+      };
+    } catch {
+      // Tetap buka data offline yang tersimpan bila sedang tanpa koneksi
     }
   }
 
@@ -1253,6 +1305,7 @@ export async function removeOfflineBook(bookId: string): Promise<void> {
   await bookStorage.deleteBook(bookId);
   state.downloadedBooks.delete(bookId);
   delete state.booksData[bookId];
+  delete state.installedBookMeta[bookId];
   if (state.currentBookId === bookId && state.screen !== 'library') {
     state.screen = 'library';
   }
@@ -1605,12 +1658,19 @@ export function resolveSubtopicAudio(
 ): SubtopicAudioEntry | null {
   if (subtopicIndex < 0) return null;
   const key = subtopicAudioKey(bookId, unitId, subtopicIndex);
+  const unit = state.booksData[bookId]?.units[unitId];
+  const sub = unit?.subtopics?.[subtopicIndex];
+  const subDurationSec = sub?.duration_sec || sub?.estimated_duration_sec || undefined;
+  const subTranscriptAr = sub?.audio_script_ar?.trim() || undefined;
   const custom = state.subtopicAudios[key];
   if (custom && custom.driveFileId) {
-    return custom;
+    return {
+      ...custom,
+      ...(custom.durationSec ? {} : subDurationSec ? { durationSec: subDurationSec } : {}),
+      ...(custom.summaryTextAr ? {} : subTranscriptAr ? { summaryTextAr: subTranscriptAr } : {})
+    };
   }
 
-  const unit = state.booksData[bookId]?.units[unitId];
   const unitNum = unitNumberHint ?? unit?.unit_number ?? parseUnitNumberFromId(unitId, 0);
   if (unitNum < 1) return null;
   if (unit && subtopicIndex >= (unit.subtopics?.length || 0)) return null;
@@ -1618,7 +1678,6 @@ export function resolveSubtopicAudio(
   const pkg = findAudioPackForUnit(state.audioManifest, bookId, unitNum);
   if (!pkg) return null;
 
-  const sub = unit?.subtopics?.[subtopicIndex];
   return {
     bookId,
     unitId,
@@ -1629,6 +1688,8 @@ export function resolveSubtopicAudio(
     unitNumber: unitNum,
     titleAr: sub?.title_ar || '',
     titleId: sub?.title_id || `Sub-bab ${subtopicIndex + 1}`,
+    ...(subDurationSec ? { durationSec: subDurationSec } : {}),
+    ...(subTranscriptAr ? { summaryTextAr: subTranscriptAr } : {}),
     updatedAt: state.audioManifest.updated_at,
     updatedBy: 'Paket Resmi'
   };

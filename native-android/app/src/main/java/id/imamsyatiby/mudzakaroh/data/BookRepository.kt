@@ -21,9 +21,27 @@ class BookRepository(private val context: Context) {
     companion object {
         const val REMOTE_CATALOG_URL =
             "https://raw.githubusercontent.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/main/public/data/library.json"
-        private const val CATALOG_CACHE_FILE = "catalog_cache.json"
+        private const val CATALOG_CACHE_FILE = "catalog_cache_v2.json"
+        private const val LEGACY_CATALOG_CACHE_FILE = "catalog_cache.json"
         private const val BOOKS_DIR_NAME = "maktabah_books"
         private const val PKG_META_FILE = ".pkg_meta.json"
+
+        val LATEST_BUNDLED_BOOK_VERSIONS: Map<String, Pair<String, String>> = mapOf(
+            "ushul_fiqh_sulami" to ("ushul_fiqh_app_data_v2.4.zip" to "2.4"),
+            "taqrib_dar_taarudh" to ("taqrib_dar_taarudh_app_data_v2.3.zip" to "2.3")
+        )
+
+        fun compareDataVersion(a: String, b: String): Int {
+            val pa = a.trim().removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
+            val pb = b.trim().removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
+            val len = maxOf(pa.size, pb.size)
+            for (i in 0 until len) {
+                val da = pa.getOrElse(i) { 0 }
+                val db = pb.getOrElse(i) { 0 }
+                if (da != db) return da.compareTo(db)
+            }
+            return 0
+        }
 
         private const val MAX_ZIP_BYTES = 25 * 1024 * 1024
         private const val MAX_ENTRY_BYTES = 5 * 1024 * 1024
@@ -68,14 +86,37 @@ class BookRepository(private val context: Context) {
         return target
     }
 
+    private fun mergeCatalogWithBundled(candidate: LibraryCatalog, bundled: LibraryCatalog): LibraryCatalog {
+        val bundledById = bundled.books.associateBy { it.bookId }
+        val mergedBooks = candidate.books.map { remoteBook ->
+            val localBook = bundledById[remoteBook.bookId]
+            if (localBook != null && compareDataVersion(localBook.pkg.dataVersion, remoteBook.pkg.dataVersion) > 0) {
+                localBook
+            } else {
+                remoteBook
+            }
+        }
+        val existingIds = mergedBooks.map { it.bookId }.toSet()
+        val missingBundled = bundled.books.filter { it.bookId !in existingIds }
+        return candidate.copy(books = mergedBooks + missingBundled)
+    }
+
     suspend fun loadCatalog(preferNetwork: Boolean = true): LibraryCatalog = withContext(Dispatchers.IO) {
+        val legacyCacheFile = File(context.filesDir, LEGACY_CATALOG_CACHE_FILE)
+        if (legacyCacheFile.exists()) {
+            runCatching { legacyCacheFile.delete() }
+        }
+        val assetJson = context.assets.open("data/library.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val bundledCatalog = parseCatalog(assetJson)
+
         val cacheFile = File(context.filesDir, CATALOG_CACHE_FILE)
         if (preferNetwork) {
             try {
                 val remoteJson = fetchTextUrl("$REMOTE_CATALOG_URL?t=${System.currentTimeMillis()}")
                 val parsed = parseCatalog(remoteJson)
+                val merged = mergeCatalogWithBundled(parsed, bundledCatalog)
                 cacheFile.writeText(remoteJson, Charsets.UTF_8)
-                return@withContext parsed
+                return@withContext merged
             } catch (_: Exception) {
                 // Fall back to cache or bundled asset
             }
@@ -83,14 +124,14 @@ class BookRepository(private val context: Context) {
 
         if (cacheFile.exists()) {
             try {
-                return@withContext parseCatalog(cacheFile.readText(Charsets.UTF_8))
+                val cached = parseCatalog(cacheFile.readText(Charsets.UTF_8))
+                return@withContext mergeCatalogWithBundled(cached, bundledCatalog)
             } catch (_: Exception) {
                 // Fall back to bundled asset
             }
         }
 
-        val assetJson = context.assets.open("data/library.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-        parseCatalog(assetJson)
+        bundledCatalog
     }
 
     fun listDownloadedBookIds(): Set<String> {
@@ -246,6 +287,27 @@ class BookRepository(private val context: Context) {
     }
 
     private fun downloadBookZipBytes(book: BookMeta, onProgress: (Int) -> Unit): ByteArray {
+        // Jika paket kitab versi terbaru (mis. v2.4 / v2.3) sudah dibundel di dalam APK assets/data/, gunakan langsung
+        if (book.pkg.filename.isNotBlank() && Regex("^[a-zA-Z0-9._-]+$").matches(book.pkg.filename)) {
+            val bundledBytes = runCatching {
+                context.assets.open("data/${book.pkg.filename}").use { it.readBytes() }
+            }.getOrNull()
+            if (bundledBytes != null && bundledBytes.isNotEmpty()) {
+                val expectedHash = book.pkg.sha256.trim().lowercase()
+                val matchesHash = if (expectedHash.isBlank()) {
+                    true
+                } else {
+                    val actual = MessageDigest.getInstance("SHA-256").digest(bundledBytes)
+                        .joinToString("") { "%02x".format(it) }
+                    actual == expectedHash
+                }
+                if (matchesHash) {
+                    onProgress(55)
+                    return bundledBytes
+                }
+            }
+        }
+
         val remoteFolder = REMOTE_CATALOG_URL.substringBeforeLast('/') + "/"
         val candidates = mutableListOf<String>()
 
@@ -486,10 +548,17 @@ class BookRepository(private val context: Context) {
         if (arr == null) return emptyList()
         return (0 until arr.length()).map { i ->
             val s = arr.getJSONObject(i)
+            val dur = s.optInt("duration_sec", s.optInt("estimated_duration_sec", 0)).coerceAtLeast(0)
             Subtopic(
                 titleAr = s.optString("title_ar", ""),
                 titleId = s.optString("title_id", ""),
-                bookPage = s.optInt("book_page", 1)
+                bookPage = s.optInt("book_page", 1),
+                audioId = s.optString("audio_id", ""),
+                audioUrl = s.optString("audio_url", ""),
+                durationSec = dur,
+                audioScriptAr = s.optString("audio_script_ar", ""),
+                audioSummaryId = s.optString("audio_summary_id", ""),
+                audioVoice = s.optString("audio_voice", "")
             )
         }
     }
