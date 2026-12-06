@@ -157,6 +157,22 @@ export interface BookKajianMarkers {
   completed?: KajianMarkerEntry;
 }
 
+export interface SubtopicAudioEntry {
+  bookId: string;
+  unitId: string;
+  subtopicIndex: number;
+  driveFileId: string;
+  driveUrl?: string;
+  titleAr?: string;
+  titleId?: string;
+  durationSec?: number;
+  summaryTextAr?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export type AudioPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
+
 export interface CurrentUser {
   role: 'student' | 'admin';
   isAdmin?: boolean;

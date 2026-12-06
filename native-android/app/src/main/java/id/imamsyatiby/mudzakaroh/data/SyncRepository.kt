@@ -96,6 +96,152 @@ class SyncRepository {
                 updatedBy = obj.optString("updatedBy", "")
             )
         }
+
+        private val SAFE_DRIVE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{10,80}$")
+        private val SAFE_KEY_ID_REGEX = Regex("^[a-zA-Z0-9_.:@-]{1,80}$")
+        private val DRIVE_FILE_D_REGEX = Regex("/file/d/([a-zA-Z0-9_-]{10,80})")
+        private val DRIVE_QUERY_ID_REGEX = Regex("[?&]id=([a-zA-Z0-9_-]{10,80})")
+        private val DRIVE_SHORT_D_REGEX = Regex("/d/([a-zA-Z0-9_-]{10,80})")
+
+        private val ALLOWED_DRIVE_HOSTS = setOf(
+            "drive.google.com",
+            "docs.google.com",
+            "drive.usercontent.google.com"
+        )
+
+        fun extractDriveFileId(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return null
+            if (SAFE_DRIVE_ID_REGEX.matches(trimmed)) return trimmed
+            val parsed = runCatching { URL(trimmed) }.getOrNull() ?: return null
+            val proto = parsed.protocol.lowercase()
+            val host = parsed.host.lowercase()
+            if ((proto != "https" && proto != "http") || !ALLOWED_DRIVE_HOSTS.contains(host)) {
+                return null
+            }
+            val match = DRIVE_FILE_D_REGEX.find(trimmed)
+                ?: DRIVE_QUERY_ID_REGEX.find(trimmed)
+                ?: DRIVE_SHORT_D_REGEX.find(trimmed)
+            val id = match?.groupValues?.getOrNull(1) ?: return null
+            return if (SAFE_DRIVE_ID_REGEX.matches(id)) id else null
+        }
+
+        fun buildDriveViewUrl(driveFileId: String): String =
+            "https://drive.google.com/file/d/$driveFileId/view?usp=sharing"
+
+        fun buildAudioStreamUrl(driveFileId: String): String =
+            "$API_BASE_URL?action=stream_audio&id=${URLEncoder.encode(driveFileId, "UTF-8")}"
+
+        fun subtopicAudiosToJson(audios: Map<String, SubtopicAudioEntry>): JSONObject {
+            val out = JSONObject()
+            for ((key, entry) in audios) {
+                val canonical = "${entry.bookId}::${entry.unitId}::${entry.subtopicIndex}"
+                out.put(canonical.ifBlank { key }, JSONObject().apply {
+                    put("bookId", entry.bookId)
+                    put("unitId", entry.unitId)
+                    put("subtopicIndex", entry.subtopicIndex)
+                    put("driveFileId", entry.driveFileId)
+                    put("driveUrl", entry.driveUrl.ifBlank { buildDriveViewUrl(entry.driveFileId) })
+                    put("titleAr", entry.titleAr)
+                    put("titleId", entry.titleId)
+                    if (entry.durationSec > 0) put("durationSec", entry.durationSec)
+                    if (entry.summaryTextAr.isNotBlank()) put("summaryTextAr", entry.summaryTextAr)
+                    put("updatedAt", entry.updatedAt)
+                    put("updatedBy", entry.updatedBy)
+                })
+            }
+            return out
+        }
+
+        fun parseSubtopicAudios(obj: JSONObject?): Map<String, SubtopicAudioEntry> {
+            if (obj == null) return emptyMap()
+            val out = mutableMapOf<String, SubtopicAudioEntry>()
+            for (rawKey in obj.keys()) {
+                val item = obj.optJSONObject(rawKey) ?: continue
+                var bookId = item.optString("bookId", "").ifBlank { item.optString("book_id", "") }.trim()
+                var unitId = item.optString("unitId", "").ifBlank { item.optString("unit_id", "") }.trim()
+                var subIdx = when {
+                    item.has("subtopicIndex") -> item.optInt("subtopicIndex", -1)
+                    item.has("subtopic_index") -> item.optInt("subtopic_index", -1)
+                    item.has("subtopicNumber") -> item.optInt("subtopicNumber", 0) - 1
+                    item.has("subtopic_number") -> item.optInt("subtopic_number", 0) - 1
+                    else -> -1
+                }
+                if (bookId.isBlank() || unitId.isBlank() || subIdx < 0) {
+                    val parts = rawKey.split("::")
+                    if (parts.size == 3) {
+                        if (bookId.isBlank()) bookId = parts[0]
+                        if (unitId.isBlank()) unitId = parts[1]
+                        if (subIdx < 0) subIdx = parts[2].toIntOrNull() ?: -1
+                    }
+                }
+                if (!SAFE_KEY_ID_REGEX.matches(bookId) || !SAFE_KEY_ID_REGEX.matches(unitId) || subIdx !in 0..500) {
+                    continue
+                }
+                val rawDrive = item.optString("driveFileId", "")
+                    .ifBlank { item.optString("drive_file_id", "") }
+                    .ifBlank { item.optString("driveUrl", "") }
+                    .ifBlank { item.optString("drive_url", "") }
+                    .ifBlank { item.optString("url", "") }
+                val fileId = extractDriveFileId(rawDrive) ?: continue
+                val canonical = "$bookId::$unitId::$subIdx"
+                out[canonical] = SubtopicAudioEntry(
+                    bookId = bookId,
+                    unitId = unitId,
+                    subtopicIndex = subIdx,
+                    driveFileId = fileId,
+                    driveUrl = item.optString("driveUrl", "").ifBlank { buildDriveViewUrl(fileId) },
+                    titleAr = item.optString("titleAr", "").ifBlank { item.optString("title_ar", "") },
+                    titleId = item.optString("titleId", "").ifBlank { item.optString("title_id", "") },
+                    durationSec = item.optInt("durationSec", item.optInt("duration_sec", 0)).coerceAtLeast(0),
+                    summaryTextAr = item.optString("summaryTextAr", "").ifBlank { item.optString("summary_text_ar", "") },
+                    updatedAt = item.optString("updatedAt", ""),
+                    updatedBy = item.optString("updatedBy", "")
+                )
+            }
+            return out
+        }
+
+        fun parseBulkSubtopicAudios(rawJson: String): Pair<Map<String, SubtopicAudioEntry>, Int> {
+            val trimmed = rawJson.trim()
+            if (trimmed.isBlank()) return emptyMap<String, SubtopicAudioEntry>() to 0
+            val out = mutableMapOf<String, SubtopicAudioEntry>()
+            var totalCandidates = 0
+
+            fun ingestArray(arr: JSONArray) {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    totalCandidates++
+                    val wrap = JSONObject().put("item_$i", item)
+                    out.putAll(parseSubtopicAudios(wrap))
+                }
+            }
+
+            if (trimmed.startsWith("[")) {
+                ingestArray(JSONArray(trimmed))
+            } else {
+                val root = JSONObject(trimmed)
+                val innerArr = root.optJSONArray("subtopic_audios")
+                    ?: root.optJSONArray("audios")
+                    ?: root.optJSONArray("items")
+                val innerObj = root.optJSONObject("subtopic_audios")
+                    ?: root.optJSONObject("audios")
+                    ?: root.optJSONObject("items")
+                when {
+                    innerArr != null -> ingestArray(innerArr)
+                    innerObj != null -> {
+                        totalCandidates = innerObj.length()
+                        out.putAll(parseSubtopicAudios(innerObj))
+                    }
+                    else -> {
+                        totalCandidates = root.length()
+                        out.putAll(parseSubtopicAudios(root))
+                    }
+                }
+            }
+            val skipped = (totalCandidates - out.size).coerceAtLeast(0)
+            return out to skipped
+        }
     }
 
     suspend fun login(username: String, password: String): CloudAuthResult = withContext(Dispatchers.IO) {
@@ -238,6 +384,7 @@ class SyncRepository {
             put("locked_materials", JSONArray(cfg.lockedMaterials.toList()))
             put("locked_quizzes", JSONArray(cfg.lockedQuizzes.toList()))
             put("kajian_markers", kajianMarkersToJson(cfg.kajianMarkers))
+            put("subtopic_audios", subtopicAudiosToJson(cfg.subtopicAudios))
         }
         val res = callJson("save_access_config", method = "POST", token = token, body = body)
         parseAccessConfig(res.optJSONObject("accessConfig"))
@@ -487,7 +634,8 @@ class SyncRepository {
             lockedBooks = (0 until lb.length()).map { lb.getString(it) }.toSet(),
             lockedMaterials = (0 until lm.length()).map { lm.getString(it) }.toSet(),
             lockedQuizzes = (0 until lq.length()).map { lq.getString(it) }.toSet(),
-            kajianMarkers = parseKajianMarkers(obj.optJSONObject("kajian_markers"))
+            kajianMarkers = parseKajianMarkers(obj.optJSONObject("kajian_markers")),
+            subtopicAudios = parseSubtopicAudios(obj.optJSONObject("subtopic_audios"))
         )
     }
 }

@@ -1,4 +1,11 @@
-import { buildScoreSummary, getAllBooksStats, getBookStats, state } from '../state/store';
+import { formatBytes } from '../services/audioCache';
+import {
+  buildScoreSummary,
+  getAllBooksStats,
+  getBookStats,
+  getTotalConfiguredAudios,
+  state
+} from '../state/store';
 import { escapeHtml, safeInt } from '../utils/formatters';
 
 export function renderProgress(): string {
@@ -92,6 +99,7 @@ export function renderProgress(): string {
   });
 
   const updatePct = Math.max(0, Math.min(100, safeInt(state.updateProgress)));
+  const totalConfiguredAudios = getTotalConfiguredAudios();
 
   return `
     <div class="p-4 space-y-3">
@@ -107,7 +115,7 @@ export function renderProgress(): string {
   }</p>
               <p class="text-[10px] text-inkLight">${escapeHtml(state.currentUser ? state.currentUser.classCode : 'Pelajar')}${
     state.isSuperAdmin
-      ? ` • ${safeInt(state.lockedBooks.size)} kitab, ${safeInt(state.lockedMaterials.size)} materi, ${safeInt(state.lockedQuizzes.size)} soal dikunci`
+      ? ` • ${safeInt(state.lockedBooks.size)} kitab, ${safeInt(state.lockedMaterials.size)} materi, ${safeInt(state.lockedQuizzes.size)} soal dikunci • ${safeInt(totalConfiguredAudios)} audio sub-bab`
       : ''
   }</p>
             </div>
@@ -143,9 +151,20 @@ export function renderProgress(): string {
         ${
           state.isSuperAdmin
             ? `
-          <button data-action="copy-access-config" class="w-full py-1.5 px-3 rounded-xl bg-goldSoft border border-goldMuted/30 text-[11px] font-semibold text-ink">
-            ${state.copiedAccessConfig ? 'Konfigurasi Kunci Tersalin (JSON)!' : 'Salin Konfigurasi Kunci (access_config.json)'}
-          </button>
+          <div class="grid grid-cols-2 gap-1.5 pt-1">
+            <button data-action="open-bulk-audio-modal" class="py-1.5 px-2.5 rounded-xl bg-emeraldSoft border border-emeraldDeep/25 text-[11px] font-semibold text-emeraldDeep flex items-center justify-center gap-1">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>Impor Audio Drive</span>
+            </button>
+            <button data-action="copy-access-config" class="py-1.5 px-2.5 rounded-xl bg-goldSoft border border-goldMuted/30 text-[11px] font-semibold text-ink">
+              ${state.copiedAccessConfig ? 'JSON Tersalin!' : 'Salin Config JSON'}
+            </button>
+          </div>
+          ${
+            state.bulkAudioMessage
+              ? `<p class="text-[11px] text-emeraldDeep bg-emeraldSoft/70 border border-emeraldDeep/20 rounded-xl px-2.5 py-1.5 font-medium">${escapeHtml(state.bulkAudioMessage)}</p>`
+              : ''
+          }
         `
             : ''
         }
@@ -439,6 +458,34 @@ export function renderProgress(): string {
           </div>
         `
         }
+      </div>
+
+      <div class="bg-paper border border-hairline rounded-2xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <i data-lucide="headphones" class="w-4 h-4 text-emeraldDeep shrink-0"></i>
+            <div class="min-w-0">
+              <p class="text-xs font-bold text-ink">Cache Audio Ringkasan Offline</p>
+              <p class="text-[10px] text-inkLight">
+                ${
+                  state.audioCacheCount > 0
+                    ? `${safeInt(state.audioCacheCount)} audio tersimpan (${escapeHtml(formatBytes(state.audioCacheBytes))}) • Siap diputar tanpa internet`
+                    : 'Belum ada audio tersimpan offline. Audio otomatis disimpan setelah diputar.'
+                }
+              </p>
+            </div>
+          </div>
+          ${
+            state.audioCacheCount > 0
+              ? `
+            <button data-action="clear-audio-cache" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-ivory border border-hairline text-[10px] font-semibold text-[#B91C1C] hover:border-[#B91C1C]/40 flex items-center gap-1">
+              <i data-lucide="trash-2" class="w-3 h-3"></i>
+              <span>Hapus Cache</span>
+            </button>
+          `
+              : ''
+          }
+        </div>
       </div>
 
       <div class="bg-paper border border-hairline rounded-2xl p-4 space-y-3">

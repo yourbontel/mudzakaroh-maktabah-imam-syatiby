@@ -1,6 +1,7 @@
 import {
   curBookData,
   getBookStats,
+  getUnitAudioStats,
   getUnitQuizStats,
   isMaterialLocked,
   isQuizLocked,
@@ -43,6 +44,7 @@ export function renderToc(): string {
           .map((u) => {
             const done = state.completedUnits.has(uKey(state.currentBookId, u.unit_id));
             const qStats = getUnitQuizStats(state.currentBookId, u.unit_id);
+            const audioStats = getUnitAudioStats(state.currentBookId, u.unit_id, u.subtopics?.length);
             const matLocked = isMaterialLocked(state.currentBookId, u.unit_id);
             const quizLocked = isQuizLocked(state.currentBookId, u.unit_id);
             const k = uKey(state.currentBookId, u.unit_id);
@@ -59,6 +61,11 @@ export function renderToc(): string {
                   <span class="text-[11px] font-medium text-inkLight">hlm. ${safeInt(u.book_page_start)}–${safeInt(u.book_page_end)} • ${safeInt(u.page_count)} hlm</span>
                 </div>
                 <div class="flex items-center gap-1 flex-wrap justify-end">
+                  ${
+                    audioStats.available > 0 && !matLocked
+                      ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emeraldSoft text-emeraldDeep inline-flex items-center gap-0.5" title="Ringkasan audio sub-bab tersedia"><i data-lucide="headphones" class="w-2.5 h-2.5"></i><span>${safeInt(audioStats.available)}/${safeInt(audioStats.total || audioStats.available)}</span></span>`
+                      : ''
+                  }
                   ${
                     hasPlanned
                       ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emeraldSoft text-emeraldDeep">Kajian hlm. ${safeInt(bookKajian?.planned?.bookPage)}${

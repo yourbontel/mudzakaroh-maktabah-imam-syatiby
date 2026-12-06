@@ -217,12 +217,56 @@ data class BookKajianMarkers(
     val completed: KajianMarkerEntry? = null
 )
 
+data class SubtopicAudioEntry(
+    val bookId: String,
+    val unitId: String,
+    val subtopicIndex: Int,
+    val driveFileId: String,
+    val driveUrl: String = "",
+    val titleAr: String = "",
+    val titleId: String = "",
+    val durationSec: Int = 0,
+    val summaryTextAr: String = "",
+    val updatedAt: String = "",
+    val updatedBy: String = ""
+)
+
+enum class AudioPlaybackStatus {
+    IDLE,
+    LOADING,
+    PLAYING,
+    PAUSED,
+    ERROR
+}
+
+data class ActiveAudioTrack(
+    val audioKey: String,
+    val entry: SubtopicAudioEntry,
+    val bookTitle: String,
+    val unitNumber: Int,
+    val unitTitle: String,
+    val subtopicTitleAr: String,
+    val subtopicTitleId: String,
+    val bookPage: Int
+)
+
+data class AudioPlayerState(
+    val track: ActiveAudioTrack? = null,
+    val status: AudioPlaybackStatus = AudioPlaybackStatus.IDLE,
+    val currentPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
+    val isOfflineSource: Boolean = false,
+    val errorMessage: String = ""
+)
+
 data class AccessConfig(
     val updatedAt: String = "",
     val lockedBooks: Set<String> = emptySet(),
     val lockedMaterials: Set<String> = emptySet(),
     val lockedQuizzes: Set<String> = emptySet(),
-    val kajianMarkers: Map<String, BookKajianMarkers> = emptyMap()
+    val kajianMarkers: Map<String, BookKajianMarkers> = emptyMap(),
+    val subtopicAudios: Map<String, SubtopicAudioEntry> = emptyMap()
 )
 
 data class VersionManifest(

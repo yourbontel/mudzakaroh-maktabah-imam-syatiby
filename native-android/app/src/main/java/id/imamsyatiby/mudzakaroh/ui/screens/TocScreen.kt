@@ -344,6 +344,7 @@ fun TocScreen(
                             filteredUnits.forEach { u ->
                                 val done = state.completedUnits.contains(vm.uKey(state.currentBookId, u.unitId))
                                 val (qTotal, qAns, qCor) = vm.getUnitQuizStats(state.currentBookId, u.unitId)
+                                val (audioAvail, audioTotal) = vm.getUnitAudioStats(state.currentBookId, u.unitId, u.subtopics.size)
                                 val matLocked = vm.isMaterialLocked(state.currentBookId, u.unitId)
                                 val quizLocked = vm.isQuizLocked(state.currentBookId, u.unitId)
                                 val key = vm.uKey(state.currentBookId, u.unitId)
@@ -378,6 +379,29 @@ fun TocScreen(
                                             Text("hlm. ${u.bookPageStart}–${u.bookPageEnd} • ${u.pageCount} hlm", fontSize = 11.sp, color = p.textLight)
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            if (audioAvail > 0 && !matLocked) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(p.accentSoft)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.Headphones,
+                                                        contentDescription = "Ringkasan Audio",
+                                                        tint = p.accentText,
+                                                        modifier = Modifier.size(10.dp)
+                                                    )
+                                                    Text(
+                                                        "$audioAvail/${audioTotal.coerceAtLeast(audioAvail)}",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = p.accentText
+                                                    )
+                                                }
+                                            }
                                             if (hasPlanned) {
                                                 val plKal = bookKajian?.planned?.sentenceIndex?.takeIf { it >= 1 }?.let { " • kal. $it" }.orEmpty()
                                                 Box(

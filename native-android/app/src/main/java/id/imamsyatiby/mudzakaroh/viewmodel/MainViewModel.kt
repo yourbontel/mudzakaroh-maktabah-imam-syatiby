@@ -5,24 +5,30 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import id.imamsyatiby.mudzakaroh.BuildConfig
 import id.imamsyatiby.mudzakaroh.data.ApiException
+import id.imamsyatiby.mudzakaroh.data.AudioRepository
 import id.imamsyatiby.mudzakaroh.data.BookRepository
 import id.imamsyatiby.mudzakaroh.data.SecureTokenStorage
 import id.imamsyatiby.mudzakaroh.data.SyncRepository
 import id.imamsyatiby.mudzakaroh.model.*
 import id.imamsyatiby.mudzakaroh.util.ArabicFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URL
@@ -65,6 +71,7 @@ data class MainUiState(
     val currentBookId: String = "ushul_fiqh_sulami",
     val currentUnitId: String = "unit_01",
     val currentPageIdx: Int = 0,
+    val selectedSubtopicIdx: Int? = null,
     val expandedModules: Set<String> = setOf("mod_00"),
     val appTheme: AppTheme = AppTheme.CREAM,
     val readerMode: ReaderMode = ReaderMode.BILINGUAL,
@@ -78,6 +85,11 @@ data class MainUiState(
     val bookmarks: Map<String, BookmarkItem> = emptyMap(),
     val flaggedQuestions: Map<String, FlaggedQuestionItem> = emptyMap(),
     val accessConfig: AccessConfig = AccessConfig(),
+    val audioPlayerState: AudioPlayerState = AudioPlayerState(),
+    val cachedAudioIds: Set<String> = emptySet(),
+    val audioCacheCount: Int = 0,
+    val audioCacheBytes: Long = 0L,
+    val bulkAudioMessage: String = "",
     val kajianSelectionKind: KajianMarkerKind? = null,
     val pendingScrollSentence: PendingScrollSentence? = null,
     val leaderboard: List<LeaderboardEntry> = emptyList(),
@@ -104,6 +116,7 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val bookRepo = BookRepository(application)
+    private val audioRepo = AudioRepository(application)
     private val syncRepo = SyncRepository()
     private val prefs = application.getSharedPreferences("mudzakaroh_native_state_v1", Context.MODE_PRIVATE)
     private val tokenStorage = SecureTokenStorage(application)
@@ -115,8 +128,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var accessPushInFlight: Boolean = false
     private var lastAccessRefreshAtMs: Long = 0L
 
+    private var mediaPlayer: MediaPlayer? = null
+    private var audioLoadJob: Job? = null
+    private var audioProgressJob: Job? = null
+
     init {
         initialize()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        releaseMediaPlayer()
     }
 
     private fun initialize() {
@@ -132,6 +154,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         installedMetaMap[bookId] = bookRepo.getInstalledBookMeta(bookId)
                     }
                 }
+                val (cachedCount, cachedBytes) = withContext(Dispatchers.IO) { audioRepo.getCacheStats() }
+                val cachedIds = withContext(Dispatchers.IO) { audioRepo.listCachedFileIds() }
 
                 _uiState.update { cur ->
                     val defaultBook = if (catalog.books.any { it.bookId == cur.currentBookId }) {
@@ -146,7 +170,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         downloadedBooks = loadedMap.keys,
                         booksData = loadedMap,
                         installedBookMeta = installedMetaMap,
-                        currentBookId = defaultBook
+                        currentBookId = defaultBook,
+                        cachedAudioIds = cachedIds,
+                        audioCacheCount = cachedCount,
+                        audioCacheBytes = cachedBytes
                     )
                 }
 
@@ -177,6 +204,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun uKey(bookId: String, unitId: String): String = "$bookId::$unitId"
+    fun subtopicAudioKey(bookId: String, unitId: String, subtopicIndex: Int): String = "$bookId::$unitId::$subtopicIndex"
     fun bmKey(bookId: String, unitId: String, bookPage: Int): String = "$bookId::$unitId::$bookPage"
     fun fKey(bookId: String, unitId: String, exId: String): String = "$bookId::$unitId::$exId"
 
@@ -364,6 +392,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshAccessConfig()
         }
         if (resolved == AppScreen.PROGRESS) {
+            refreshAudioCacheStats()
             loadLeaderboard()
             if (st.currentUser?.isAdmin == true) {
                 loadAdminUsers()
@@ -555,6 +584,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 currentUnitId = unitId,
                 currentPageIdx = pageIdx.coerceIn(0, maxIdx.coerceAtLeast(0)),
+                selectedSubtopicIdx = null,
                 kajianSelectionKind = null,
                 pendingScrollSentence = null,
                 screen = AppScreen.READER
@@ -593,6 +623,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     currentBookId = bm.bookId,
                     currentUnitId = bm.unitId,
                     currentPageIdx = bm.pageIdx.coerceAtLeast(0),
+                    selectedSubtopicIdx = null,
                     screen = AppScreen.READER
                 )
             }
@@ -623,14 +654,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun jumpToBookPage(bookPage: Int) {
+    fun jumpToBookPage(bookPage: Int, subtopicIdx: Int? = null) {
         val st = _uiState.value
         val unit = st.booksData[st.currentBookId]?.units?.get(st.currentUnitId) ?: return
         val idx = unit.pages.indexOfFirst { it.bookPage >= bookPage }
         if (idx >= 0) {
-            _uiState.update { it.copy(currentPageIdx = idx, kajianSelectionKind = null, pendingScrollSentence = null) }
+            _uiState.update {
+                it.copy(
+                    currentPageIdx = idx,
+                    selectedSubtopicIdx = subtopicIdx,
+                    kajianSelectionKind = null,
+                    pendingScrollSentence = null
+                )
+            }
             persistState()
         }
+    }
+
+    fun selectSubtopicIdx(subtopicIdx: Int) {
+        _uiState.update { it.copy(selectedSubtopicIdx = subtopicIdx) }
     }
 
     fun changePage(delta: Int) {
@@ -638,7 +680,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val unit = st.booksData[st.currentBookId]?.units?.get(st.currentUnitId) ?: return
         val next = st.currentPageIdx + delta
         if (next in unit.pages.indices) {
-            _uiState.update { it.copy(currentPageIdx = next, kajianSelectionKind = null, pendingScrollSentence = null) }
+            _uiState.update {
+                it.copy(
+                    currentPageIdx = next,
+                    selectedSubtopicIdx = null,
+                    kajianSelectionKind = null,
+                    pendingScrollSentence = null
+                )
+            }
             persistState()
         }
     }
@@ -785,6 +834,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             put("locked_books", JSONArray(cfg.lockedBooks.toList()))
             put("locked_materials", JSONArray(cfg.lockedMaterials.toList()))
             put("locked_quizzes", JSONArray(cfg.lockedQuizzes.toList()))
+            put("kajian_markers", SyncRepository.kajianMarkersToJson(cfg.kajianMarkers))
+            put("subtopic_audios", SyncRepository.subtopicAudiosToJson(cfg.subtopicAudios))
         }.toString(2)
     }
 
@@ -1000,6 +1051,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logoutAccount() {
+        stopAudio()
         val token = _uiState.value.authToken
         if (token.isNotBlank()) {
             viewModelScope.launch { syncRepo.logout(token) }
@@ -1021,6 +1073,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 adminUsers = emptyList(),
                 adminUsersError = "",
                 resetPasswordMessage = "",
+                bulkAudioMessage = "",
                 syncStatus = SyncStatus.OFFLINE
             )
         }
@@ -1030,6 +1083,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun handleSessionExpiredOn401(
         reason: String = "Sesi Anda telah berakhir atau direset. Silakan masuk kembali."
     ) {
+        stopAudio()
         tokenStorage.clearToken()
         _uiState.update {
             it.copy(
@@ -1051,6 +1105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 adminUsersError = "",
                 resetPasswordLoading = false,
                 resetPasswordMessage = "",
+                bulkAudioMessage = "",
                 syncStatus = SyncStatus.OFFLINE,
                 syncMessage = ""
             )
@@ -1448,6 +1503,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val cfg = syncRepo.getAccessConfig()
                 if (cfg != _uiState.value.accessConfig) {
                     _uiState.update { it.copy(accessConfig = cfg) }
+                    val active = _uiState.value.audioPlayerState.track
+                    if (active != null && isMaterialLocked(active.entry.bookId, active.entry.unitId)) {
+                        stopAudio()
+                    }
                     persistState()
                 }
             } catch (_: Exception) {
@@ -1837,6 +1896,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 put("lockedMaterials", JSONArray(st.accessConfig.lockedMaterials.toList()))
                 put("lockedQuizzes", JSONArray(st.accessConfig.lockedQuizzes.toList()))
                 put("kajianMarkers", SyncRepository.kajianMarkersToJson(st.accessConfig.kajianMarkers))
+                put("subtopicAudios", SyncRepository.subtopicAudiosToJson(st.accessConfig.subtopicAudios))
             })
         }
         prefs.edit().putString("state_json", root.toString()).apply()
@@ -1926,7 +1986,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 lockedBooks = (0 until lb.length()).map { lb.getString(it) }.toSet(),
                 lockedMaterials = (0 until lm.length()).map { lm.getString(it) }.toSet(),
                 lockedQuizzes = (0 until lq.length()).map { lq.getString(it) }.toSet(),
-                kajianMarkers = SyncRepository.parseKajianMarkers(acObj.optJSONObject("kajianMarkers"))
+                kajianMarkers = SyncRepository.parseKajianMarkers(acObj.optJSONObject("kajianMarkers")),
+                subtopicAudios = SyncRepository.parseSubtopicAudios(acObj.optJSONObject("subtopicAudios"))
             )
 
             // Hapus sisa field sensitif lama dari state_json bila ada
@@ -1962,5 +2023,422 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (_: Exception) {
             MainUiState(authToken = encryptedToken)
         }
+    }
+
+    // --- Ringkasan Audio Bahasa Arab per Sub-bab (Google Drive + Offline Cache) ---
+
+    fun resolveActiveSubtopicInfo(
+        unit: UnitData,
+        bookPage: Int,
+        explicitIdx: Int?
+    ): Pair<Int, List<Int>> {
+        val subs = unit.subtopics
+        if (subs.isEmpty()) return -1 to emptyList()
+        val pageIndices = subs.mapIndexedNotNull { idx, s -> if (s.bookPage == bookPage) idx else null }
+
+        if (explicitIdx != null && explicitIdx in subs.indices) {
+            val sel = subs[explicitIdx]
+            val nextStart = subs.drop(explicitIdx + 1).firstOrNull { it.bookPage > sel.bookPage }?.bookPage
+            val coversPage = sel.bookPage == bookPage ||
+                (sel.bookPage <= bookPage && (nextStart == null || bookPage < nextStart))
+            if (coversPage) return explicitIdx to pageIndices
+        }
+
+        if (pageIndices.isNotEmpty()) {
+            val st = _uiState.value
+            val preferred = pageIndices.firstOrNull { idx ->
+                st.accessConfig.subtopicAudios.containsKey(
+                    subtopicAudioKey(st.currentBookId, unit.unitId, idx)
+                )
+            }
+            return (preferred ?: pageIndices.first()) to pageIndices
+        }
+
+        var activeIdx = 0
+        for (i in subs.indices) {
+            if (subs[i].bookPage <= bookPage) {
+                activeIdx = i
+            } else {
+                break
+            }
+        }
+        return activeIdx to pageIndices
+    }
+
+    fun getUnitAudioStats(bookId: String, unitId: String, subtopicCountHint: Int = 0): Pair<Int, Int> {
+        val st = _uiState.value
+        val total = st.booksData[bookId]?.units?.get(unitId)?.subtopics?.size ?: subtopicCountHint
+        val prefix = "$bookId::$unitId::"
+        val available = st.accessConfig.subtopicAudios.keys.count { it.startsWith(prefix) }
+        return available to total
+    }
+
+    fun refreshAudioCacheStats() {
+        viewModelScope.launch {
+            val (count, bytes) = withContext(Dispatchers.IO) { audioRepo.getCacheStats() }
+            val ids = withContext(Dispatchers.IO) { audioRepo.listCachedFileIds() }
+            _uiState.update {
+                it.copy(
+                    cachedAudioIds = ids,
+                    audioCacheCount = count,
+                    audioCacheBytes = bytes
+                )
+            }
+        }
+    }
+
+    fun clearAudioCache() {
+        viewModelScope.launch {
+            if (_uiState.value.audioPlayerState.isOfflineSource) {
+                stopAudio()
+            }
+            audioRepo.clearCache()
+            refreshAudioCacheStats()
+            Toast.makeText(getApplication(), "Cache audio offline berhasil dihapus.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun playOrToggleSubtopicAudio(bookId: String, unitId: String, subtopicIndex: Int) {
+        if (isMaterialLocked(bookId, unitId)) return
+        val st = _uiState.value
+        val key = subtopicAudioKey(bookId, unitId, subtopicIndex)
+        val entry = st.accessConfig.subtopicAudios[key] ?: return
+
+        val curAudio = st.audioPlayerState
+        val isSameTrack = curAudio.track?.audioKey == key && curAudio.track.entry.driveFileId == entry.driveFileId
+        if (isSameTrack && curAudio.status != AudioPlaybackStatus.ERROR && curAudio.status != AudioPlaybackStatus.IDLE) {
+            toggleActiveAudioPlayPause()
+            return
+        }
+
+        val bookMeta = st.catalog?.books?.find { it.bookId == bookId }
+        val unit = st.booksData[bookId]?.units?.get(unitId)
+        val sub = unit?.subtopics?.getOrNull(subtopicIndex)
+        val track = ActiveAudioTrack(
+            audioKey = key,
+            entry = entry,
+            bookTitle = bookMeta?.titleId ?: bookId,
+            unitNumber = unit?.unitNumber ?: 1,
+            unitTitle = unit?.titleId ?: unitId,
+            subtopicTitleAr = sub?.titleAr ?: entry.titleAr,
+            subtopicTitleId = sub?.titleId ?: entry.titleId.ifBlank { "Sub-bab ${subtopicIndex + 1}" },
+            bookPage = sub?.bookPage ?: unit?.bookPageStart ?: 1
+        )
+
+        audioLoadJob?.cancel()
+        releaseMediaPlayer()
+        val speed = _uiState.value.audioPlayerState.playbackSpeed
+
+        _uiState.update {
+            it.copy(
+                audioPlayerState = AudioPlayerState(
+                    track = track,
+                    status = AudioPlaybackStatus.LOADING,
+                    currentPositionMs = 0L,
+                    durationMs = entry.durationSec * 1000L,
+                    playbackSpeed = speed,
+                    isOfflineSource = st.cachedAudioIds.contains(entry.driveFileId),
+                    errorMessage = ""
+                )
+            )
+        }
+
+        audioLoadJob = viewModelScope.launch {
+            try {
+                val (file, _) = audioRepo.getOrDownloadAudioFile(entry.driveFileId)
+                refreshAudioCacheStats()
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
+                    setDataSource(file.absolutePath)
+                    prepare()
+                }
+                mediaPlayer = mp
+                val durMs = mp.duration.toLong().coerceAtLeast(0L)
+                mp.setOnCompletionListener {
+                    audioProgressJob?.cancel()
+                    runCatching { mp.seekTo(0) }
+                    _uiState.update { cur ->
+                        cur.copy(
+                            audioPlayerState = cur.audioPlayerState.copy(
+                                status = AudioPlaybackStatus.PAUSED,
+                                currentPositionMs = 0L
+                            )
+                        )
+                    }
+                }
+                mp.setOnErrorListener { _, _, _ ->
+                    audioProgressJob?.cancel()
+                    _uiState.update { cur ->
+                        cur.copy(
+                            audioPlayerState = cur.audioPlayerState.copy(
+                                status = AudioPlaybackStatus.ERROR,
+                                errorMessage = "Gagal memutar file audio. Periksa format file di Google Drive."
+                            )
+                        )
+                    }
+                    true
+                }
+                runCatching { mp.playbackParams = mp.playbackParams.setSpeed(speed) }
+                mp.start()
+                _uiState.update { cur ->
+                    cur.copy(
+                        audioPlayerState = cur.audioPlayerState.copy(
+                            track = track,
+                            status = AudioPlaybackStatus.PLAYING,
+                            currentPositionMs = 0L,
+                            durationMs = durMs,
+                            isOfflineSource = true,
+                            errorMessage = ""
+                        )
+                    )
+                }
+                startAudioProgressTicker()
+            } catch (e: Exception) {
+                releaseMediaPlayer()
+                _uiState.update { cur ->
+                    cur.copy(
+                        audioPlayerState = cur.audioPlayerState.copy(
+                            track = track,
+                            status = AudioPlaybackStatus.ERROR,
+                            errorMessage = e.message ?: "Gagal memuat audio dari Google Drive."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleActiveAudioPlayPause() {
+        val cur = _uiState.value.audioPlayerState
+        val track = cur.track ?: return
+        if (cur.status == AudioPlaybackStatus.ERROR || mediaPlayer == null) {
+            playOrToggleSubtopicAudio(track.entry.bookId, track.entry.unitId, track.entry.subtopicIndex)
+            return
+        }
+        val mp = mediaPlayer ?: return
+        try {
+            if (mp.isPlaying) {
+                mp.pause()
+                audioProgressJob?.cancel()
+                _uiState.update {
+                    it.copy(audioPlayerState = it.audioPlayerState.copy(status = AudioPlaybackStatus.PAUSED))
+                }
+            } else {
+                runCatching { mp.playbackParams = mp.playbackParams.setSpeed(cur.playbackSpeed) }
+                mp.start()
+                _uiState.update {
+                    it.copy(audioPlayerState = it.audioPlayerState.copy(status = AudioPlaybackStatus.PLAYING))
+                }
+                startAudioProgressTicker()
+            }
+        } catch (_: Exception) {
+            playOrToggleSubtopicAudio(track.entry.bookId, track.entry.unitId, track.entry.subtopicIndex)
+        }
+    }
+
+    fun seekAudioToMs(targetMs: Long) {
+        val mp = mediaPlayer ?: return
+        val dur = _uiState.value.audioPlayerState.durationMs
+        val clamped = targetMs.coerceIn(0L, dur.coerceAtLeast(0L))
+        runCatching { mp.seekTo(clamped.toInt()) }
+        _uiState.update {
+            it.copy(audioPlayerState = it.audioPlayerState.copy(currentPositionMs = clamped))
+        }
+    }
+
+    fun cycleAudioSpeed() {
+        val steps = listOf(0.75f, 1.0f, 1.25f, 1.5f)
+        val curSpeed = _uiState.value.audioPlayerState.playbackSpeed
+        val idx = steps.indexOfFirst { kotlin.math.abs(it - curSpeed) < 0.05f }
+        val nextSpeed = steps[(idx + 1) % steps.size]
+        _uiState.update {
+            it.copy(audioPlayerState = it.audioPlayerState.copy(playbackSpeed = nextSpeed))
+        }
+        val mp = mediaPlayer
+        if (mp != null && runCatching { mp.isPlaying }.getOrDefault(false)) {
+            runCatching { mp.playbackParams = mp.playbackParams.setSpeed(nextSpeed) }
+        }
+    }
+
+    fun stopAudio() {
+        audioLoadJob?.cancel()
+        releaseMediaPlayer()
+        val speed = _uiState.value.audioPlayerState.playbackSpeed
+        _uiState.update {
+            it.copy(audioPlayerState = AudioPlayerState(playbackSpeed = speed))
+        }
+    }
+
+    fun jumpToActiveAudioSubtopic() {
+        val track = _uiState.value.audioPlayerState.track ?: return
+        val bookId = track.entry.bookId
+        val unitId = track.entry.unitId
+        if (isMaterialLocked(bookId, unitId)) return
+        val unit = _uiState.value.booksData[bookId]?.units?.get(unitId) ?: return
+        val sub = unit.subtopics.getOrNull(track.entry.subtopicIndex)
+        val targetPage = sub?.bookPage ?: track.bookPage
+        val pageIdx = unit.pages.indexOfFirst { it.bookPage >= targetPage }.coerceAtLeast(0)
+        _uiState.update {
+            it.copy(
+                currentBookId = bookId,
+                currentUnitId = unitId,
+                currentPageIdx = pageIdx,
+                selectedSubtopicIdx = track.entry.subtopicIndex,
+                kajianSelectionKind = null,
+                pendingScrollSentence = null,
+                screen = AppScreen.READER
+            )
+        }
+        persistState()
+    }
+
+    fun saveSubtopicAudio(
+        bookId: String,
+        unitId: String,
+        subtopicIndex: Int,
+        driveLinkInput: String,
+        summaryTextArInput: String
+    ): Pair<Boolean, String> {
+        if (_uiState.value.currentUser?.isAdmin != true) {
+            return false to "Memerlukan sesi Super Admin."
+        }
+        val fileId = SyncRepository.extractDriveFileId(driveLinkInput)
+            ?: return false to "Link atau File ID Google Drive tidak valid."
+        val unit = _uiState.value.booksData[bookId]?.units?.get(unitId)
+        val sub = unit?.subtopics?.getOrNull(subtopicIndex)
+        val key = subtopicAudioKey(bookId, unitId, subtopicIndex)
+        val entry = SubtopicAudioEntry(
+            bookId = bookId,
+            unitId = unitId,
+            subtopicIndex = subtopicIndex,
+            driveFileId = fileId,
+            driveUrl = SyncRepository.buildDriveViewUrl(fileId),
+            titleAr = sub?.titleAr.orEmpty(),
+            titleId = sub?.titleId.orEmpty(),
+            summaryTextAr = summaryTextArInput.trim(),
+            updatedAt = todayIso(),
+            updatedBy = _uiState.value.currentUser?.name ?: "Super Admin"
+        )
+        _uiState.update { cur ->
+            val next = cur.accessConfig.subtopicAudios.toMutableMap()
+            next[key] = entry
+            cur.copy(accessConfig = cur.accessConfig.copy(subtopicAudios = next))
+        }
+        pushAccessConfig()
+        Toast.makeText(getApplication(), "Audio sub-bab disimpan ke server.", Toast.LENGTH_SHORT).show()
+        return true to "Tersimpan"
+    }
+
+    fun deleteSubtopicAudio(bookId: String, unitId: String, subtopicIndex: Int) {
+        if (_uiState.value.currentUser?.isAdmin != true) return
+        val key = subtopicAudioKey(bookId, unitId, subtopicIndex)
+        if (_uiState.value.audioPlayerState.track?.audioKey == key) {
+            stopAudio()
+        }
+        _uiState.update { cur ->
+            cur.copy(
+                accessConfig = cur.accessConfig.copy(
+                    subtopicAudios = cur.accessConfig.subtopicAudios - key
+                )
+            )
+        }
+        pushAccessConfig()
+        Toast.makeText(getApplication(), "Audio sub-bab dihapus.", Toast.LENGTH_SHORT).show()
+    }
+
+    fun importBulkSubtopicAudios(rawJson: String): Pair<Boolean, String> {
+        if (_uiState.value.currentUser?.isAdmin != true) {
+            return false to "Memerlukan sesi Super Admin."
+        }
+        return try {
+            val (parsed, skipped) = SyncRepository.parseBulkSubtopicAudios(rawJson)
+            if (parsed.isEmpty()) {
+                return false to "Tidak ada entri audio sub-bab valid yang ditemukan dalam JSON."
+            }
+            val booksData = _uiState.value.booksData
+            val enriched = parsed.mapValues { (_, entry) ->
+                val sub = booksData[entry.bookId]?.units?.get(entry.unitId)?.subtopics?.getOrNull(entry.subtopicIndex)
+                entry.copy(
+                    titleAr = entry.titleAr.ifBlank { sub?.titleAr.orEmpty() },
+                    titleId = entry.titleId.ifBlank { sub?.titleId.orEmpty() },
+                    updatedAt = entry.updatedAt.ifBlank { todayIso() },
+                    updatedBy = "Super Admin"
+                )
+            }
+            val msg = "Berhasil mengimpor ${enriched.size} audio sub-bab${if (skipped > 0) " ($skipped dilewati)" else ""} dan menyinkronkannya ke server."
+            _uiState.update { cur ->
+                cur.copy(
+                    accessConfig = cur.accessConfig.copy(
+                        subtopicAudios = cur.accessConfig.subtopicAudios + enriched
+                    ),
+                    bulkAudioMessage = msg
+                )
+            }
+            pushAccessConfig()
+            Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
+            true to msg
+        } catch (_: Exception) {
+            false to "Format JSON tidak valid. Pastikan seluruh JSON hasil Google Apps Script tersalin lengkap."
+        }
+    }
+
+    fun formatAudioTimeMs(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val h = totalSec / 3600L
+        val m = (totalSec % 3600L) / 60L
+        val s = totalSec % 60L
+        return if (h > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.US, "%02d:%02d", m, s)
+        }
+    }
+
+    fun formatAudioBytes(bytes: Long): String {
+        if (bytes <= 0L) return "0 KB"
+        if (bytes < 1024L * 1024L) {
+            return "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+        }
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    }
+
+    private fun startAudioProgressTicker() {
+        audioProgressJob?.cancel()
+        audioProgressJob = viewModelScope.launch {
+            while (isActive) {
+                val mp = mediaPlayer ?: break
+                val playing = runCatching { mp.isPlaying }.getOrDefault(false)
+                if (!playing) break
+                val pos = runCatching { mp.currentPosition.toLong() }.getOrDefault(0L)
+                val dur = runCatching { mp.duration.toLong() }.getOrDefault(0L)
+                _uiState.update { cur ->
+                    cur.copy(
+                        audioPlayerState = cur.audioPlayerState.copy(
+                            currentPositionMs = pos.coerceAtLeast(0L),
+                            durationMs = if (dur > 0L) dur else cur.audioPlayerState.durationMs
+                        )
+                    )
+                }
+                delay(250L)
+            }
+        }
+    }
+
+    private fun releaseMediaPlayer() {
+        audioProgressJob?.cancel()
+        audioProgressJob = null
+        mediaPlayer?.let { mp ->
+            runCatching {
+                if (mp.isPlaying) mp.stop()
+            }
+            runCatching { mp.reset() }
+            runCatching { mp.release() }
+        }
+        mediaPlayer = null
     }
 }

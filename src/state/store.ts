@@ -1,3 +1,10 @@
+import {
+  audioCache,
+  buildDriveViewUrl,
+  extractDriveFileId,
+  parseBulkAudioJson
+} from '../services/audioCache';
+import { audioPlayer } from '../services/audioPlayer';
 import { bookStorage } from '../services/bookStorage';
 import { downloadAndExtractBook, fetchLibraryCatalog } from '../services/libraryService';
 import {
@@ -31,12 +38,13 @@ import type {
   ScoreSummaryPayload,
   ScoreUnitSummary,
   ScreenName,
+  SubtopicAudioEntry,
   UnitData,
   UpdateStatus,
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.10';
+export const APP_VERSION = '2.1.11';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 
 export const FLAG_REASONS = [
@@ -47,6 +55,15 @@ export const FLAG_REASONS = [
 ];
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
+
+export interface AudioEditorTarget {
+  bookId: string;
+  unitId: string;
+  subtopicIndex: number;
+  titleAr: string;
+  titleId: string;
+  bookPage: number;
+}
 
 interface SavedState {
   currentBookId?: string;
@@ -65,6 +82,7 @@ interface SavedState {
   lockedMaterials?: string[];
   lockedQuizzes?: string[];
   kajianMarkers?: Record<string, BookKajianMarkers>;
+  subtopicAudios?: Record<string, SubtopicAudioEntry>;
   currentUser?: CurrentUser | null;
   registeredStudents?: unknown;
   bookmarks?: Record<string, BookmarkItem>;
@@ -135,6 +153,20 @@ export interface AppState {
   lockedMaterials: Set<string>;
   lockedQuizzes: Set<string>;
   kajianMarkers: Record<string, BookKajianMarkers>;
+  subtopicAudios: Record<string, SubtopicAudioEntry>;
+  selectedSubtopicIdx: number | null;
+  expandedAudioTranscriptKey: string | null;
+  cachedAudioIds: Set<string>;
+  audioCacheCount: number;
+  audioCacheBytes: number;
+  audioEditorTarget: AudioEditorTarget | null;
+  audioDraftLink: string;
+  audioDraftTranscript: string;
+  audioDraftError: string;
+  showBulkAudioModal: boolean;
+  bulkAudioInput: string;
+  bulkAudioError: string;
+  bulkAudioMessage: string;
   kajianSelectionKind: KajianMarkerKind | null;
   kajianEditorKind: KajianMarkerKind | null;
   kajianDraftNote: string;
@@ -228,6 +260,20 @@ export const state: AppState = {
   lockedMaterials: new Set(saved?.lockedMaterials || []),
   lockedQuizzes: new Set(saved?.lockedQuizzes || []),
   kajianMarkers: saved?.kajianMarkers || {},
+  subtopicAudios: saved?.subtopicAudios || {},
+  selectedSubtopicIdx: null,
+  expandedAudioTranscriptKey: null,
+  cachedAudioIds: new Set(),
+  audioCacheCount: 0,
+  audioCacheBytes: 0,
+  audioEditorTarget: null,
+  audioDraftLink: '',
+  audioDraftTranscript: '',
+  audioDraftError: '',
+  showBulkAudioModal: false,
+  bulkAudioInput: '',
+  bulkAudioError: '',
+  bulkAudioMessage: '',
   kajianSelectionKind: null,
   kajianEditorKind: null,
   kajianDraftNote: '',
@@ -320,6 +366,7 @@ export function saveState(): void {
         lockedMaterials: Array.from(state.lockedMaterials),
         lockedQuizzes: Array.from(state.lockedQuizzes),
         kajianMarkers: state.kajianMarkers,
+        subtopicAudios: state.subtopicAudios,
         currentUser: state.currentUser,
         bookmarks: state.bookmarks,
         showHarakat: state.showHarakat,
@@ -443,6 +490,13 @@ function applyAccessConfig(cfg?: CloudAccessConfig): void {
   state.lockedQuizzes = new Set(cfg.locked_quizzes || []);
   if (cfg.kajian_markers && typeof cfg.kajian_markers === 'object' && !Array.isArray(cfg.kajian_markers)) {
     state.kajianMarkers = cfg.kajian_markers;
+  }
+  if (cfg.subtopic_audios && typeof cfg.subtopic_audios === 'object' && !Array.isArray(cfg.subtopic_audios)) {
+    state.subtopicAudios = cfg.subtopic_audios;
+  }
+  const activeTrack = audioPlayer.getSnapshot().track;
+  if (activeTrack && isMaterialLocked(activeTrack.entry.bookId, activeTrack.entry.unitId)) {
+    audioPlayer.stop();
   }
 }
 
@@ -588,7 +642,8 @@ export async function refreshAccessConfig(force = false): Promise<void> {
       b: Array.from(state.lockedBooks).sort(),
       m: Array.from(state.lockedMaterials).sort(),
       q: Array.from(state.lockedQuizzes).sort(),
-      k: state.kajianMarkers
+      k: state.kajianMarkers,
+      a: state.subtopicAudios
     });
     const cfg = await syncService.getAccessConfig();
     applyAccessConfig(cfg);
@@ -596,7 +651,8 @@ export async function refreshAccessConfig(force = false): Promise<void> {
       b: Array.from(state.lockedBooks).sort(),
       m: Array.from(state.lockedMaterials).sort(),
       q: Array.from(state.lockedQuizzes).sort(),
-      k: state.kajianMarkers
+      k: state.kajianMarkers,
+      a: state.subtopicAudios
     });
     if (prevKey !== nextKey) {
       saveState();
@@ -611,7 +667,7 @@ export async function syncAccessConfigToCloud(): Promise<void> {
   if (!state.isSuperAdmin) return;
   if (!state.authToken) {
     state.syncStatus = 'error';
-    state.syncMessage = 'Perlu masuk akun cloud Super Admin agar kunci soal tersimpan ke server.';
+    state.syncMessage = 'Perlu masuk akun cloud Super Admin agar konfigurasi tersimpan ke server.';
     notifyRender();
     return;
   }
@@ -620,7 +676,8 @@ export async function syncAccessConfigToCloud(): Promise<void> {
     locked_books: Array.from(state.lockedBooks),
     locked_materials: Array.from(state.lockedMaterials),
     locked_quizzes: Array.from(state.lockedQuizzes),
-    kajian_markers: state.kajianMarkers
+    kajian_markers: state.kajianMarkers,
+    subtopic_audios: state.subtopicAudios
   };
   accessPushInFlight = true;
   try {
@@ -638,7 +695,7 @@ export async function syncAccessConfigToCloud(): Promise<void> {
     }
     state.syncStatus = 'error';
     state.syncMessage =
-      err instanceof Error ? `Gagal menyimpan kunci ke server: ${err.message}` : 'Gagal menyimpan kunci ke server.';
+      err instanceof Error ? `Gagal menyimpan konfigurasi ke server: ${err.message}` : 'Gagal menyimpan konfigurasi ke server.';
   } finally {
     accessPushInFlight = false;
   }
@@ -810,6 +867,14 @@ export async function demoteSuperAdminWithCloud(): Promise<void> {
   state.adminUsersError = '';
   state.resetTargetUser = null;
   state.resetNewPassword = '';
+  state.audioEditorTarget = null;
+  state.audioDraftLink = '';
+  state.audioDraftTranscript = '';
+  state.audioDraftError = '';
+  state.showBulkAudioModal = false;
+  state.bulkAudioInput = '';
+  state.bulkAudioError = '';
+  state.bulkAudioMessage = '';
   state.kajianSelectionKind = null;
   state.kajianEditorKind = null;
   state.kajianDraftSentenceIdx = null;
@@ -848,6 +913,7 @@ export async function demoteSuperAdminWithCloud(): Promise<void> {
 export function handleSessionExpiredOn401(
   reason = 'Sesi Anda telah berakhir atau direset. Silakan masuk kembali.'
 ): void {
+  audioPlayer.stop();
   state.authToken = '';
   state.currentUser = null;
   state.isSuperAdmin = false;
@@ -865,6 +931,14 @@ export function handleSessionExpiredOn401(
   state.expandedLeaderboardUser = null;
   state.adminUsers = [];
   state.adminUsersError = '';
+  state.audioEditorTarget = null;
+  state.audioDraftLink = '';
+  state.audioDraftTranscript = '';
+  state.audioDraftError = '';
+  state.showBulkAudioModal = false;
+  state.bulkAudioInput = '';
+  state.bulkAudioError = '';
+  state.bulkAudioMessage = '';
   state.kajianSelectionKind = null;
   state.kajianEditorKind = null;
   state.kajianDraftSentenceIdx = null;
@@ -878,6 +952,7 @@ export function handleSessionExpiredOn401(
 }
 
 export function logoutWithCloud(): void {
+  audioPlayer.stop();
   const token = state.authToken;
   if (token) {
     void syncService.logout(token);
@@ -896,6 +971,14 @@ export function logoutWithCloud(): void {
   state.expandedLeaderboardUser = null;
   state.adminUsers = [];
   state.adminUsersError = '';
+  state.audioEditorTarget = null;
+  state.audioDraftLink = '';
+  state.audioDraftTranscript = '';
+  state.audioDraftError = '';
+  state.showBulkAudioModal = false;
+  state.bulkAudioInput = '';
+  state.bulkAudioError = '';
+  state.bulkAudioMessage = '';
   state.kajianSelectionKind = null;
   state.kajianEditorKind = null;
   state.kajianDraftSentenceIdx = null;
@@ -910,6 +993,10 @@ export function logoutWithCloud(): void {
 
 export function uKey(bookId: string, unitId: string): string {
   return `${bookId}::${unitId}`;
+}
+
+export function subtopicAudioKey(bookId: string, unitId: string, subtopicIndex: number): string {
+  return `${bookId}::${unitId}::${subtopicIndex}`;
 }
 
 export function bmKey(bookId: string, unitId: string, bookPage: number): string {
@@ -1042,6 +1129,13 @@ export async function hydrateDownloadedBooks(): Promise<void> {
 }
 
 export async function initializeApp(): Promise<void> {
+  audioPlayer.configureCallbacks(
+    () => notifyRender(),
+    () => {
+      void refreshAudioCacheStats();
+    }
+  );
+
   window.addEventListener('online', () => {
     if (state.authToken && state.currentUser && state.syncPending) {
       void syncProgressNow();
@@ -1059,7 +1153,11 @@ export async function initializeApp(): Promise<void> {
   });
 
   try {
-    const [catalog] = await Promise.all([fetchLibraryCatalog(true), hydrateDownloadedBooks()]);
+    const [catalog] = await Promise.all([
+      fetchLibraryCatalog(true),
+      hydrateDownloadedBooks(),
+      refreshAudioCacheStats(false)
+    ]);
     state.catalog = catalog;
     if (catalog.books.length > 0 && !catalog.books.some((b) => b.book_id === state.currentBookId)) {
       state.currentBookId = catalog.books[0].book_id;
@@ -1441,3 +1539,238 @@ export async function submitResetStudentPassword(): Promise<void> {
     notifyRender();
   }
 }
+
+export function resolveActiveSubtopicInfo(
+  unit: UnitData,
+  bookPage: number,
+  explicitIdx: number | null
+): { activeIdx: number; pageSubtopicIndices: number[] } {
+  const subs = unit.subtopics || [];
+  if (subs.length === 0) {
+    return { activeIdx: -1, pageSubtopicIndices: [] };
+  }
+
+  const pageSubtopicIndices: number[] = [];
+  subs.forEach((s, idx) => {
+    if (s.book_page === bookPage) pageSubtopicIndices.push(idx);
+  });
+
+  if (explicitIdx !== null && explicitIdx >= 0 && explicitIdx < subs.length) {
+    const sel = subs[explicitIdx];
+    const nextStart = subs
+      .slice(explicitIdx + 1)
+      .find((s) => s.book_page > sel.book_page)?.book_page;
+    const coversPage =
+      sel.book_page === bookPage ||
+      (sel.book_page <= bookPage && (nextStart === undefined || bookPage < nextStart));
+    if (coversPage) {
+      return { activeIdx: explicitIdx, pageSubtopicIndices };
+    }
+  }
+
+  if (pageSubtopicIndices.length > 0) {
+    const preferred = pageSubtopicIndices.find((idx) =>
+      Boolean(state.subtopicAudios[subtopicAudioKey(state.currentBookId, unit.unit_id, idx)])
+    );
+    return { activeIdx: preferred ?? pageSubtopicIndices[0], pageSubtopicIndices };
+  }
+
+  let activeIdx = 0;
+  for (let i = 0; i < subs.length; i++) {
+    if (subs[i].book_page <= bookPage) {
+      activeIdx = i;
+    } else {
+      break;
+    }
+  }
+  return { activeIdx, pageSubtopicIndices };
+}
+
+export function getUnitAudioStats(bookId: string, unitId: string, subtopicCountHint?: number): {
+  available: number;
+  total: number;
+} {
+  const unit = state.booksData[bookId]?.units[unitId];
+  const total = unit?.subtopics?.length ?? subtopicCountHint ?? 0;
+  const prefix = `${bookId}::${unitId}::`;
+  let available = 0;
+  for (const key of Object.keys(state.subtopicAudios)) {
+    if (key.startsWith(prefix)) available++;
+  }
+  return { available, total };
+}
+
+export function getTotalConfiguredAudios(): number {
+  return Object.keys(state.subtopicAudios).length;
+}
+
+export async function refreshAudioCacheStats(shouldRender = true): Promise<void> {
+  const stats = await audioCache.getStats();
+  state.cachedAudioIds = new Set(stats.fileIds);
+  state.audioCacheCount = stats.count;
+  state.audioCacheBytes = stats.totalBytes;
+  if (shouldRender) {
+    notifyRender();
+  }
+}
+
+export async function clearAllAudioCache(): Promise<void> {
+  const snap = audioPlayer.getSnapshot();
+  if (snap.track && snap.isOfflineSource) {
+    audioPlayer.stop();
+  }
+  await audioCache.clearAll();
+  await refreshAudioCacheStats(true);
+}
+
+export async function playOrToggleSubtopicAudio(
+  bookId: string,
+  unitId: string,
+  subtopicIndex: number
+): Promise<void> {
+  if (isMaterialLocked(bookId, unitId)) return;
+  const key = subtopicAudioKey(bookId, unitId, subtopicIndex);
+  const entry = state.subtopicAudios[key];
+  if (!entry) return;
+
+  const bookMeta = state.catalog?.books.find((b) => b.book_id === bookId);
+  const unit = state.booksData[bookId]?.units[unitId];
+  const sub = unit?.subtopics?.[subtopicIndex];
+
+  await audioPlayer.playOrToggleTrack({
+    audioKey: key,
+    entry,
+    bookTitle: bookMeta?.title_id || bookId,
+    unitNumber: unit?.unit_number || 1,
+    unitTitle: unit?.title_id || unitId,
+    subtopicTitleAr: sub?.title_ar || entry.titleAr || '',
+    subtopicTitleId: sub?.title_id || entry.titleId || `Sub-bab ${subtopicIndex + 1}`,
+    bookPage: sub?.book_page || unit?.book_page_start || 1
+  });
+}
+
+export function openSubtopicAudioEditor(bookId: string, unitId: string, subtopicIndex: number): void {
+  if (!state.isSuperAdmin) return;
+  const unit = state.booksData[bookId]?.units[unitId];
+  const sub = unit?.subtopics?.[subtopicIndex];
+  if (!unit || !sub) return;
+  const key = subtopicAudioKey(bookId, unitId, subtopicIndex);
+  const existing = state.subtopicAudios[key];
+  state.audioEditorTarget = {
+    bookId,
+    unitId,
+    subtopicIndex,
+    titleAr: sub.title_ar,
+    titleId: sub.title_id,
+    bookPage: sub.book_page
+  };
+  state.audioDraftLink = existing ? existing.driveUrl || existing.driveFileId : '';
+  state.audioDraftTranscript = existing?.summaryTextAr || '';
+  state.audioDraftError = '';
+  notifyRender();
+}
+
+export function closeSubtopicAudioEditor(): void {
+  state.audioEditorTarget = null;
+  state.audioDraftLink = '';
+  state.audioDraftTranscript = '';
+  state.audioDraftError = '';
+  notifyRender();
+}
+
+export function saveSubtopicAudioFromEditor(): void {
+  if (!state.isSuperAdmin || !state.audioEditorTarget) return;
+  const target = state.audioEditorTarget;
+  const fileId = extractDriveFileId(state.audioDraftLink);
+  if (!fileId) {
+    state.audioDraftError = 'Link atau File ID Google Drive tidak valid. Tempel link berbagi Drive (contoh: https://drive.google.com/file/d/.../view).';
+    notifyRender();
+    return;
+  }
+
+  const key = subtopicAudioKey(target.bookId, target.unitId, target.subtopicIndex);
+  const summaryText = state.audioDraftTranscript.trim();
+  const nextEntry: SubtopicAudioEntry = {
+    bookId: target.bookId,
+    unitId: target.unitId,
+    subtopicIndex: target.subtopicIndex,
+    driveFileId: fileId,
+    driveUrl: buildDriveViewUrl(fileId),
+    titleAr: target.titleAr,
+    titleId: target.titleId,
+    ...(summaryText ? { summaryTextAr: summaryText } : {}),
+    updatedAt: new Date().toISOString().slice(0, 10),
+    updatedBy: state.currentUser?.name || 'Super Admin'
+  };
+
+  state.subtopicAudios = {
+    ...state.subtopicAudios,
+    [key]: nextEntry
+  };
+  state.audioEditorTarget = null;
+  state.audioDraftLink = '';
+  state.audioDraftTranscript = '';
+  state.audioDraftError = '';
+  saveState();
+  void syncAccessConfigToCloud();
+  notifyRender();
+}
+
+export function removeSubtopicAudioFromEditor(): void {
+  if (!state.isSuperAdmin || !state.audioEditorTarget) return;
+  const target = state.audioEditorTarget;
+  const key = subtopicAudioKey(target.bookId, target.unitId, target.subtopicIndex);
+  if (audioPlayer.getSnapshot().track?.audioKey === key) {
+    audioPlayer.stop();
+  }
+  const next = { ...state.subtopicAudios };
+  delete next[key];
+  state.subtopicAudios = next;
+  state.audioEditorTarget = null;
+  state.audioDraftLink = '';
+  state.audioDraftTranscript = '';
+  state.audioDraftError = '';
+  saveState();
+  void syncAccessConfigToCloud();
+  notifyRender();
+}
+
+export function openBulkAudioModal(): void {
+  if (!state.isSuperAdmin) return;
+  state.showBulkAudioModal = true;
+  state.bulkAudioError = '';
+  state.bulkAudioMessage = '';
+  notifyRender();
+}
+
+export function closeBulkAudioModal(): void {
+  state.showBulkAudioModal = false;
+  state.bulkAudioError = '';
+  notifyRender();
+}
+
+export function submitBulkAudioImport(): void {
+  if (!state.isSuperAdmin) return;
+  const res = parseBulkAudioJson(state.bulkAudioInput, state.booksData);
+  if (res.error) {
+    state.bulkAudioError = res.error;
+    state.bulkAudioMessage = '';
+    notifyRender();
+    return;
+  }
+
+  state.subtopicAudios = {
+    ...state.subtopicAudios,
+    ...res.entries
+  };
+  state.bulkAudioInput = '';
+  state.bulkAudioError = '';
+  state.showBulkAudioModal = false;
+  state.bulkAudioMessage = `Berhasil mengimpor ${res.importedCount} audio sub-bab${
+    res.skippedCount > 0 ? ` (${res.skippedCount} entri dilewati)` : ''
+  } dan menyinkronkannya ke server.`;
+  saveState();
+  void syncAccessConfigToCloud();
+  notifyRender();
+}
+

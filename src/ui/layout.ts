@@ -18,21 +18,29 @@ import {
   Copy,
   createIcons,
   Download,
+  FileText,
   Flag,
   GraduationCap,
+  Headphones,
   HelpCircle,
   KeyRound,
   Languages,
+  Loader2,
   Lock,
   LogIn,
+  Pause,
+  Pencil,
+  Play,
   RefreshCw,
   Search,
   Share2,
   Shield,
   ShieldCheck,
   Signal,
+  Trash2,
   Trophy,
   Unlock,
+  Upload,
   UserPlus,
   Users,
   Wifi,
@@ -58,32 +66,44 @@ const APP_ICONS = {
   CloudDownload,
   Copy,
   Download,
+  FileText,
   Flag,
   GraduationCap,
+  Headphones,
   HelpCircle,
   KeyRound,
   Languages,
+  Loader2,
   Lock,
   LogIn,
+  Pause,
+  Pencil,
+  Play,
   RefreshCw,
   Search,
   Share2,
   Shield,
   ShieldCheck,
   Signal,
+  Trash2,
   Trophy,
   Unlock,
+  Upload,
   UserPlus,
   Users,
   Wifi,
   X
 };
+import { formatAudioTime } from '../services/audioCache';
+import { audioPlayer } from '../services/audioPlayer';
 import {
   curBookMeta,
   curUnit,
   getUnitQuizStats,
   isQuizLocked,
-  state
+  resolveActiveSubtopicInfo,
+  state,
+  subtopicAudioKey
 } from '../state/store';
 import { escapeHtml, safeInt, truncateSnippet } from '../utils/formatters';
 import { renderLibrary } from './libraryView';
@@ -265,9 +285,173 @@ export function updateBottomNav(): void {
   });
 }
 
+export function renderMiniAudioPlayer(): void {
+  const host = document.getElementById('audioMiniPlayerHost');
+  if (!host) return;
+  const snap = audioPlayer.getSnapshot();
+  if (!state.currentUser || !snap.track || snap.status === 'idle') {
+    host.innerHTML = '';
+    return;
+  }
+
+  // Sembunyikan mini-player saat pengguna sedang melihat kartu audio penuh dari sub-bab yang sama persis
+  if (state.screen === 'reader') {
+    const u = curUnit();
+    const page = u?.pages[state.currentPageIdx] || u?.pages[0];
+    if (u && page) {
+      const { activeIdx } = resolveActiveSubtopicInfo(u, safeInt(page.book_page, 1), state.selectedSubtopicIdx);
+      if (activeIdx >= 0 && subtopicAudioKey(state.currentBookId, u.unit_id, activeIdx) === snap.track.audioKey) {
+        host.innerHTML = '';
+        return;
+      }
+    }
+  }
+
+  const pct = snap.duration > 0 ? Math.max(0, Math.min(100, (snap.currentTime / snap.duration) * 100)) : 0;
+  const isPlaying = snap.status === 'playing';
+  const isLoading = snap.status === 'loading';
+  const timeText =
+    snap.duration > 0
+      ? `${formatAudioTime(snap.currentTime)} / ${formatAudioTime(snap.duration)}`
+      : formatAudioTime(snap.currentTime);
+
+  host.innerHTML = `
+    <div class="bg-paper border-t border-hairline shadow-sm">
+      <div class="w-full h-0.5 bg-ivory overflow-hidden">
+        <div id="miniAudioProgressFill" class="h-full bg-emeraldDeep transition-all" style="width: ${pct.toFixed(1)}%"></div>
+      </div>
+      <div class="px-3 py-2 flex items-center gap-2.5">
+        <button
+          data-action="toggle-active-audio"
+          class="w-8 h-8 rounded-full bg-emeraldDeep text-white flex items-center justify-center shrink-0"
+          title="${isPlaying ? 'Jeda Audio' : 'Lanjutkan Audio'}"
+        >
+          <i data-lucide="${isLoading ? 'loader-2' : isPlaying ? 'pause' : 'play'}" class="w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}"></i>
+        </button>
+        <button
+          data-action="jump-to-active-audio"
+          class="flex-1 min-w-0 text-left"
+        >
+          <p class="text-[11px] font-bold text-ink truncate">${escapeHtml(snap.track.subtopicTitleId)}</p>
+          <p class="text-[10px] text-inkMuted truncate">Unit ${safeInt(snap.track.unitNumber)} • hlm. ${safeInt(snap.track.bookPage)} • <span id="miniAudioTimeLabel">${escapeHtml(timeText)}</span></p>
+        </button>
+        <button
+          data-action="cycle-audio-speed"
+          class="shrink-0 px-1.5 py-0.5 rounded bg-ivory border border-hairline text-[10px] font-bold text-ink"
+          title="Ubah kecepatan"
+        >${escapeHtml(`${snap.playbackRate}x`)}</button>
+        <button
+          data-action="stop-active-audio"
+          class="shrink-0 p-1 text-inkLight hover:text-ink"
+          title="Tutup pemutar"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
 export function renderAdminModal(): void {
   const host = document.getElementById('adminModalHost');
   if (!host) return;
+  if (state.audioEditorTarget && state.isSuperAdmin) {
+    const t = state.audioEditorTarget;
+    const key = subtopicAudioKey(t.bookId, t.unitId, t.subtopicIndex);
+    const hasExisting = Boolean(state.subtopicAudios[key]);
+    host.innerHTML = `
+      <div class="absolute inset-0 bg-black/50 z-30 flex items-center justify-center p-4">
+        <div class="w-full max-w-[360px] bg-paper border border-hairline rounded-2xl p-4 space-y-3 shadow-xl max-h-[88vh] overflow-y-auto">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i data-lucide="headphones" class="w-4 h-4 text-emeraldDeep"></i>
+              <h3 class="text-sm font-bold text-ink">${hasExisting ? 'Edit Audio Sub-bab' : 'Pasang Audio Sub-bab'}</h3>
+            </div>
+            <button data-action="close-subtopic-audio-editor" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-2.5 rounded-xl bg-ivory border border-hairline space-y-0.5">
+            <p class="text-[10px] font-bold text-goldMuted">Sub-bab #${safeInt(t.subtopicIndex) + 1} • hlm. ${safeInt(t.bookPage)}</p>
+            <p class="font-arabic text-xs font-bold text-ink text-right" dir="rtl">${escapeHtml(t.titleAr)}</p>
+            <p class="text-[11px] text-inkMuted">${escapeHtml(t.titleId)}</p>
+            <p class="text-[9px] text-inkLight font-mono pt-0.5">${escapeHtml(key)}</p>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Link Google Drive / File ID *</label>
+            <input
+              type="text"
+              value="${escapeHtml(state.audioDraftLink)}"
+              data-input-action="audio-draft-link"
+              data-enter-action="save-subtopic-audio"
+              placeholder="https://drive.google.com/file/d/.../view"
+              class="w-full px-3 py-2 rounded-xl border border-hairline text-xs focus:outline-none focus:border-emeraldDeep"
+            />
+            <p class="text-[10px] text-inkLight mt-1 leading-snug">Pastikan folder/file audio di Google Drive diset: <strong>Siapa saja yang memiliki link — Pelihat</strong>.</p>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Teks Ringkasan Arab (Opsional)</label>
+            <textarea
+              rows="4"
+              dir="rtl"
+              data-input-action="audio-draft-transcript"
+              placeholder="اكتب ملخص الدرس بالعربية هنا (اختياري)..."
+              class="w-full px-3 py-2 rounded-xl border border-hairline text-xs font-arabic text-right focus:outline-none focus:border-emeraldDeep"
+            >${escapeHtml(state.audioDraftTranscript)}</textarea>
+          </div>
+          ${
+            state.audioDraftError
+              ? `<p class="text-[11px] text-[#B91C1C] font-medium">${escapeHtml(state.audioDraftError)}</p>`
+              : ''
+          }
+          <div class="flex gap-2 pt-1">
+            ${
+              hasExisting
+                ? `<button data-action="remove-subtopic-audio" class="px-3 py-2 rounded-xl border border-[#B91C1C]/35 text-[11px] font-semibold text-[#B91C1C]">Hapus</button>`
+                : `<button data-action="close-subtopic-audio-editor" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>`
+            }
+            <button data-action="save-subtopic-audio" class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Simpan Audio</button>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+  if (state.showBulkAudioModal && state.isSuperAdmin) {
+    host.innerHTML = `
+      <div class="absolute inset-0 bg-black/50 z-30 flex items-center justify-center p-4">
+        <div class="w-full max-w-[360px] bg-paper border border-hairline rounded-2xl p-4 space-y-3 shadow-xl max-h-[88vh] overflow-y-auto">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i data-lucide="upload" class="w-4 h-4 text-emeraldDeep"></i>
+              <h3 class="text-sm font-bold text-ink">Impor Massal Audio Drive</h3>
+            </div>
+            <button data-action="close-bulk-audio-modal" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <p class="text-[11px] text-inkMuted leading-relaxed">
+            Tempelkan JSON hasil skrip Google Apps Script (<code class="text-[10px]">audio_import_manifest.json</code>) dari folder Google Drive Anda. Entri baru akan digabungkan dengan daftar audio yang sudah ada.
+          </p>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">Tempel JSON Pemetaan Audio</label>
+            <textarea
+              rows="7"
+              data-input-action="bulk-audio-input"
+              placeholder='{"subtopic_audios":{"ushul_fiqh_sulami::unit_01::0":{"driveFileId":"..."}}}'
+              class="w-full px-3 py-2 rounded-xl border border-hairline text-[11px] font-mono focus:outline-none focus:border-emeraldDeep"
+            >${escapeHtml(state.bulkAudioInput)}</textarea>
+            ${
+              state.bulkAudioError
+                ? `<p class="text-[11px] text-[#B91C1C] mt-1 font-medium">${escapeHtml(state.bulkAudioError)}</p>`
+                : ''
+            }
+          </div>
+          <div class="flex gap-2 pt-1">
+            <button data-action="close-bulk-audio-modal" class="flex-1 py-2 rounded-xl border border-hairline text-xs font-medium text-inkMuted">Batal</button>
+            <button data-action="submit-bulk-audio-import" class="flex-1 py-2 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Impor &amp; Simpan</button>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
   if (state.kajianEditorKind && state.isSuperAdmin) {
     const kind = state.kajianEditorKind;
     const isPlanned = kind === 'planned';
@@ -371,7 +555,7 @@ export function renderAdminModal(): void {
           </div>
           <button data-action="close-admin-modal" class="text-inkLight hover:text-ink"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
-        <p class="text-xs text-inkMuted leading-relaxed">Akun Super Admin dapat mengunci/membuka akses kitab, menandai halaman kajian, serta mereset sandi pelajar.</p>
+        <p class="text-xs text-inkMuted leading-relaxed">Akun Super Admin dapat mengunci/membuka akses kitab, memasang audio ringkasan Drive, menandai halaman kajian, serta mereset sandi pelajar.</p>
         <div>
           <label class="block text-[10px] font-semibold uppercase tracking-wider text-inkLight mb-1">PIN / Kata Sandi Super Admin</label>
           <input type="password" value="${escapeHtml(state.adminPinInput)}" data-input-action="admin-pin-input" data-enter-action="submit-admin-login" placeholder="Masukkan sandi Super Admin..." class="w-full px-3 py-2 rounded-xl border border-hairline text-sm tracking-widest focus:outline-none" />
@@ -396,6 +580,7 @@ export function renderApp(): void {
   if (state.loadError && !state.catalog) {
     if (header) header.classList.add('hidden');
     if (nav) nav.classList.add('hidden');
+    renderMiniAudioPlayer();
     if (main) {
       main.innerHTML = `<div class="p-6 text-center text-xs text-[#B91C1C]">Gagal memuat perpustakaan: ${escapeHtml(state.loadError)}</div>`;
     }
@@ -414,6 +599,7 @@ export function renderApp(): void {
   if (!state.currentUser) {
     if (header) header.classList.add('hidden');
     if (nav) nav.classList.add('hidden');
+    renderMiniAudioPlayer();
     if (main) main.innerHTML = renderLoginScreen();
     renderAdminModal();
     hydrateIcons();
@@ -424,6 +610,7 @@ export function renderApp(): void {
   if (nav) nav.classList.remove('hidden');
   renderHeader();
   renderMain();
+  renderMiniAudioPlayer();
   updateBottomNav();
   renderAdminModal();
   hydrateIcons();

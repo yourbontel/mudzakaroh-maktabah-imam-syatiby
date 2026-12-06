@@ -1,11 +1,11 @@
 {
-  "version": "2.1.10",
-  "versionCode": 14,
-  "released_at": "2026-12-05",
+  "version": "2.1.11",
+  "versionCode": 15,
+  "released_at": "2026-12-06",
   "min_native_version": "2.1.0",
   "apk_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases/latest/download/mudzakaroh-syatiby-native-release.apk",
   "release_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases",
   "bundle_url": "",
   "catalog_url": "./data/library.json",
-  "notes": "Penanda kajian (Akan Dibahas & Batas Selesai) kini mendukung pemilihan per kalimat (Arab/Indonesia) dengan sorotan inline, auto-scroll, dan sinkronisasi penuh."
+  "notes": "Fitur baru Ringkasan Audio Bahasa Arab per sub-bab (streaming Google Drive + cache offline otomatis, mini-player, kontrol kecepatan 0.75x–1.5x, teks ringkasan Arab opsional, serta manajemen satuan & impor massal JSON untuk Super Admin)."
 }

@@ -52,6 +52,9 @@ fun ProgressScreen(
     var resetTargetUser by remember { mutableStateOf<AdminManagedUser?>(null) }
     var resetPassInput by remember { mutableStateOf("") }
     var resetPassError by remember { mutableStateOf("") }
+    var showBulkAudioDialog by remember { mutableStateOf(false) }
+    var bulkAudioJsonInput by remember { mutableStateOf("") }
+    var bulkAudioError by remember { mutableStateOf("") }
 
     fun copyToClipboard(label: String, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -108,7 +111,7 @@ fun ProgressScreen(
                                 buildString {
                                     append(state.currentUser?.classCode ?: "Pelajar")
                                     if (state.currentUser?.isAdmin == true) {
-                                        append(" • ${state.accessConfig.lockedBooks.size} kitab, ${state.accessConfig.lockedMaterials.size} materi, ${state.accessConfig.lockedQuizzes.size} soal dikunci")
+                                        append(" • ${state.accessConfig.lockedBooks.size} kitab, ${state.accessConfig.lockedMaterials.size} materi, ${state.accessConfig.lockedQuizzes.size} soal dikunci • ${state.accessConfig.subtopicAudios.size} audio")
                                     }
                                 },
                                 fontSize = 11.sp,
@@ -197,7 +200,40 @@ fun ProgressScreen(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Salin Kunci JSON", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
+                            Text("Salin Config JSON", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            bulkAudioError = ""
+                            showBulkAudioDialog = true
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = p.accentSoft),
+                        border = BorderStroke(1.dp, p.accent.copy(alpha = 0.35f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Upload, contentDescription = null, tint = p.accentText, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Impor Massal Audio Drive (JSON • ${state.accessConfig.subtopicAudios.size} terpasang)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.accentText
+                        )
+                    }
+                    if (state.bulkAudioMessage.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.accentSoft)
+                                .border(1.dp, p.accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(state.bulkAudioMessage, fontSize = 11.sp, color = p.accentText, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -693,6 +729,63 @@ fun ProgressScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Headphones,
+                            contentDescription = null,
+                            tint = p.accentText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                "Cache Audio Ringkasan Offline",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.textMain
+                            )
+                            Text(
+                                if (state.audioCacheCount > 0) {
+                                    "${state.audioCacheCount} audio tersimpan (${vm.formatAudioBytes(state.audioCacheBytes)}) • Dapat diputar tanpa internet"
+                                } else {
+                                    "Belum ada audio tersimpan di perangkat. Audio yang diputar otomatis disimpan offline."
+                                },
+                                fontSize = 11.sp,
+                                color = p.textLight
+                            )
+                        }
+                    }
+                    if (state.audioCacheCount > 0) {
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = p.errorBg,
+                            border = BorderStroke(1.dp, p.errorText.copy(alpha = 0.35f)),
+                            modifier = Modifier.clickable { vm.clearAudioCache() }
+                        ) {
+                            Text(
+                                "Hapus Cache",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.errorText,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            EditorialCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, tint = p.accentText, modifier = Modifier.size(18.dp))
                         Column {
@@ -949,6 +1042,89 @@ fun ProgressScreen(
                     enabled = !state.resetPasswordLoading
                 ) {
                     Text("Batal", color = p.textMuted)
+                }
+            }
+        )
+    }
+
+    if (showBulkAudioDialog) {
+        AlertDialog(
+            onDismissRequest = { showBulkAudioDialog = false },
+            containerColor = p.bgCard,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Headphones,
+                        contentDescription = null,
+                        tint = p.accentText,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        "Impor Massal Audio Drive (JSON)",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textMain
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Tempel isi file audio_import_manifest.json hasil Google Apps Script (folder Google Drive mazharhajid@gmail.com). Mendukung format map subtopic_audios maupun array.",
+                        fontSize = 11.sp,
+                        color = p.textMuted
+                    )
+                    OutlinedTextField(
+                        value = bulkAudioJsonInput,
+                        onValueChange = {
+                            bulkAudioJsonInput = it
+                            if (bulkAudioError.isNotBlank()) bulkAudioError = ""
+                        },
+                        label = { Text("JSON Audio Sub-bab", fontSize = 12.sp) },
+                        placeholder = {
+                            Text(
+                                "{\n  \"subtopic_audios\": {\n    \"ushul_fiqh_sulami::unit_01::0\": {\n      \"driveFileId\": \"...\"\n    }\n  }\n}",
+                                fontSize = 11.sp
+                            )
+                        },
+                        minLines = 6,
+                        maxLines = 10,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (bulkAudioError.isNotBlank()) {
+                        Text(
+                            bulkAudioError,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.errorText
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val (ok, msg) = vm.importBulkSubtopicAudios(bulkAudioJsonInput)
+                        if (ok) {
+                            showBulkAudioDialog = false
+                            bulkAudioJsonInput = ""
+                            bulkAudioError = ""
+                        } else {
+                            bulkAudioError = msg
+                        }
+                    },
+                    enabled = bulkAudioJsonInput.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent)
+                ) {
+                    Text("Impor & Simpan", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkAudioDialog = false }) {
+                    Text("Batal", color = p.textMuted, fontSize = 12.sp)
                 }
             }
         )

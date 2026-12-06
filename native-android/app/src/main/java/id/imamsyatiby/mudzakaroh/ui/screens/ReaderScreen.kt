@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -18,10 +19,18 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,6 +52,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.imamsyatiby.mudzakaroh.model.ArabicFontChoice
+import id.imamsyatiby.mudzakaroh.model.AudioPlaybackStatus
 import id.imamsyatiby.mudzakaroh.model.KajianMarkerEntry
 import id.imamsyatiby.mudzakaroh.model.KajianMarkerKind
 import id.imamsyatiby.mudzakaroh.model.ReaderMode
@@ -112,7 +122,15 @@ fun ReaderScreen(
 
     val bookmarked = state.bookmarks.containsKey(vm.bmKey(state.currentBookId, unit.unitId, page.bookPage))
     val quizLocked = vm.isQuizLocked(state.currentBookId, unit.unitId)
+    val matLocked = vm.isMaterialLocked(state.currentBookId, unit.unitId)
     val isAdmin = state.currentUser?.isAdmin == true
+    val (activeSubIdx, pageSubtopicIndices) = vm.resolveActiveSubtopicInfo(unit, page.bookPage, state.selectedSubtopicIdx)
+    var expandedTranscriptKey by remember { mutableStateOf<String?>(null) }
+    var editingAudioSubIdx by remember { mutableStateOf<Int?>(null) }
+    var draftAudioDriveLink by remember { mutableStateOf("") }
+    var draftAudioTranscript by remember { mutableStateOf("") }
+    var draftAudioError by remember { mutableStateOf("") }
+
     val bookKajian = state.accessConfig.kajianMarkers[state.currentBookId]
     val isPlannedHere = bookKajian?.planned?.let { it.unitId == unit.unitId && it.bookPage == page.bookPage } == true
     val isCompletedHere = bookKajian?.completed?.let { it.unitId == unit.unitId && it.bookPage == page.bookPage } == true
@@ -279,16 +297,32 @@ fun ReaderScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    unit.subtopics.forEach { sub ->
-                        val isActive = page.bookPage == sub.bookPage
+                    unit.subtopics.forEachIndexed { idx, sub ->
+                        val isActive = idx == activeSubIdx
+                        val hasAudio = state.accessConfig.subtopicAudios.containsKey(
+                            vm.subtopicAudioKey(state.currentBookId, unit.unitId, idx)
+                        )
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = if (isActive) p.accentSoft else p.bgCard,
                             border = BorderStroke(1.dp, if (isActive) p.accentText else p.border),
-                            modifier = Modifier.widthIn(max = 185.dp).clickable { vm.jumpToBookPage(sub.bookPage) }
+                            modifier = Modifier.widthIn(max = 195.dp).clickable { vm.jumpToBookPage(sub.bookPage, idx) }
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                Text("hlm. ${sub.bookPage}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text("hlm. ${sub.bookPage}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                                    if (hasAudio) {
+                                        Icon(
+                                            Icons.Rounded.Headphones,
+                                            contentDescription = "Audio tersedia",
+                                            tint = p.accentText,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     sub.titleId,
                                     fontSize = 11.sp,
@@ -297,6 +331,516 @@ fun ReaderScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!matLocked && activeSubIdx in unit.subtopics.indices) {
+            val activeSub = unit.subtopics[activeSubIdx]
+            val audioKey = vm.subtopicAudioKey(state.currentBookId, unit.unitId, activeSubIdx)
+            val audioEntry = state.accessConfig.subtopicAudios[audioKey]
+            val audioState = state.audioPlayerState
+            val isThisTrack = audioEntry != null &&
+                audioState.track?.audioKey == audioKey &&
+                audioState.track.entry.driveFileId == audioEntry.driveFileId
+            val isPlaying = isThisTrack && audioState.status == AudioPlaybackStatus.PLAYING
+            val isLoading = isThisTrack && audioState.status == AudioPlaybackStatus.LOADING
+            val isError = isThisTrack && audioState.status == AudioPlaybackStatus.ERROR
+            val isCachedOffline = audioEntry != null && (
+                state.cachedAudioIds.contains(audioEntry.driveFileId) ||
+                    (isThisTrack && audioState.isOfflineSource)
+                )
+            val currentPosMs = if (isThisTrack) audioState.currentPositionMs else 0L
+            val totalDurMs = if (isThisTrack && audioState.durationMs > 0L) {
+                audioState.durationMs
+            } else {
+                (audioEntry?.durationSec?.times(1000L) ?: 0L)
+            }
+            var sliderDragPosition by remember(audioKey) { mutableStateOf<Float?>(null) }
+
+            if (audioEntry != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = p.bgCard,
+                    border = BorderStroke(1.dp, if (isThisTrack) p.accent else p.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = p.accentText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    "Ringkasan Audio Arab",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.accentText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "• مُلَخَّص صَوْتِي",
+                                    fontFamily = ArabicFonts.Naskh,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.gold,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isCachedOffline) p.successBg else p.bgSubtle,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isCachedOffline) p.successText.copy(alpha = 0.35f) else p.border
+                                    )
+                                ) {
+                                    Text(
+                                        if (isCachedOffline) "Offline" else "Online",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isCachedOffline) p.successText else p.textMuted,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+
+                                if (isAdmin) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = p.goldSoft,
+                                        border = BorderStroke(1.dp, p.gold.copy(alpha = 0.45f)),
+                                        modifier = Modifier.clickable {
+                                            draftAudioDriveLink = audioEntry.driveUrl.ifBlank { audioEntry.driveFileId }
+                                            draftAudioTranscript = audioEntry.summaryTextAr
+                                            draftAudioError = ""
+                                            editingAudioSubIdx = activeSubIdx
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Edit,
+                                                contentDescription = "Edit Audio",
+                                                tint = p.gold,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Text("Edit", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (pageSubtopicIndices.size > 1) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "Beberapa sub-bab dimulai di halaman ${page.bookPage}:",
+                                    fontSize = 10.sp,
+                                    color = p.textLight
+                                )
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    pageSubtopicIndices.forEach { sIdx ->
+                                        val sItem = unit.subtopics[sIdx]
+                                        val selected = sIdx == activeSubIdx
+                                        val sHasAudio = state.accessConfig.subtopicAudios.containsKey(
+                                            vm.subtopicAudioKey(state.currentBookId, unit.unitId, sIdx)
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (selected) p.accentSoft else p.bgApp,
+                                            border = BorderStroke(1.dp, if (selected) p.accentText else p.border),
+                                            modifier = Modifier
+                                                .widthIn(max = 200.dp)
+                                                .clickable { vm.selectSubtopicIdx(sIdx) }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (sHasAudio) {
+                                                    Icon(
+                                                        Icons.Rounded.Headphones,
+                                                        contentDescription = null,
+                                                        tint = if (selected) p.accentText else p.textMuted,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    "${sIdx + 1}. ${sItem.titleId}",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) p.accentText else p.textMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (activeSub.titleAr.isNotBlank()) {
+                                val displayArTitle = if (state.showHarakat) {
+                                    activeSub.titleAr
+                                } else {
+                                    ArabicFormatter.stripHarakatOutsideQuran(activeSub.titleAr)
+                                }
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                    Text(
+                                        displayArTitle,
+                                        fontFamily = arabicFont,
+                                        fontSize = 15.sp,
+                                        lineHeight = 24.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.textMain,
+                                        textAlign = TextAlign.Right,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            Text(
+                                activeSub.titleId,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = p.textMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(p.accent)
+                                    .clickable(enabled = !isLoading) {
+                                        vm.playOrToggleSubtopicAudio(state.currentBookId, unit.unitId, activeSubIdx)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.2.dp,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (isPlaying) "Jeda" else "Putar",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                val maxFloat = totalDurMs.coerceAtLeast(1L).toFloat()
+                                val sliderVal = (sliderDragPosition ?: currentPosMs.toFloat()).coerceIn(0f, maxFloat)
+                                Slider(
+                                    value = if (totalDurMs > 0L) sliderVal else 0f,
+                                    onValueChange = { newVal ->
+                                        if (isThisTrack && totalDurMs > 0L) {
+                                            sliderDragPosition = newVal
+                                        }
+                                    },
+                                    onValueChangeFinished = {
+                                        val target = sliderDragPosition
+                                        sliderDragPosition = null
+                                        if (target != null && isThisTrack && totalDurMs > 0L) {
+                                            vm.seekAudioToMs(target.toLong())
+                                        }
+                                    },
+                                    valueRange = 0f..maxFloat,
+                                    enabled = isThisTrack && totalDurMs > 0L,
+                                    modifier = Modifier.fillMaxWidth().height(26.dp),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = p.accent,
+                                        activeTrackColor = p.accent,
+                                        inactiveTrackColor = p.bgSubtle
+                                    )
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        vm.formatAudioTimeMs((sliderDragPosition?.toLong() ?: currentPosMs)),
+                                        fontSize = 10.sp,
+                                        color = p.textLight
+                                    )
+                                    Text(
+                                        if (totalDurMs > 0L) vm.formatAudioTimeMs(totalDurMs) else if (isLoading) "Memuat..." else "--:--",
+                                        fontSize = 10.sp,
+                                        color = p.textLight
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = p.bgApp,
+                                border = BorderStroke(1.dp, p.border),
+                                modifier = Modifier.clickable { vm.cycleAudioSpeed() }
+                            ) {
+                                val spd = audioState.playbackSpeed
+                                val spdLabel = if (spd == 1.0f) "1x" else "${spd}x"
+                                Text(
+                                    spdLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.textMain,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        if (isError && audioState.errorMessage.isNotBlank()) {
+                            Text(
+                                audioState.errorMessage,
+                                fontSize = 11.sp,
+                                color = p.errorText,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(p.errorBg)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        if (audioEntry.summaryTextAr.isNotBlank()) {
+                            val isTranscriptExpanded = expandedTranscriptKey == audioKey
+                            HorizontalDivider(color = p.border.copy(alpha = 0.6f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        expandedTranscriptKey = if (isTranscriptExpanded) null else audioKey
+                                    }
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Description,
+                                        contentDescription = null,
+                                        tint = p.accentText,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        if (isTranscriptExpanded) "Sembunyikan Teks Ringkasan Arab (النص)" else "Lihat Teks Ringkasan Arab (النص)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.accentText
+                                    )
+                                }
+                                Icon(
+                                    if (isTranscriptExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = p.accentText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            if (isTranscriptExpanded) {
+                                val transcriptSize = (state.arabicFontSize - 2).coerceIn(16, 28)
+                                val displayTranscript = if (state.showHarakat) {
+                                    audioEntry.summaryTextAr
+                                } else {
+                                    ArabicFormatter.stripHarakatOutsideQuran(audioEntry.summaryTextAr)
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = p.bgSubtle,
+                                    border = BorderStroke(1.dp, p.border),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        SelectionContainer {
+                                            Text(
+                                                displayTranscript,
+                                                fontFamily = arabicFont,
+                                                fontSize = transcriptSize.sp,
+                                                lineHeight = (transcriptSize * 1.9f).sp,
+                                                color = p.textMain,
+                                                textAlign = TextAlign.Right,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (isAdmin) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = p.bgCard,
+                    border = BorderStroke(1.dp, p.gold.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (pageSubtopicIndices.size > 1) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "Pilih sub-bab di halaman ${page.bookPage} untuk dipasang audio:",
+                                    fontSize = 10.sp,
+                                    color = p.textLight
+                                )
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    pageSubtopicIndices.forEach { sIdx ->
+                                        val sItem = unit.subtopics[sIdx]
+                                        val selected = sIdx == activeSubIdx
+                                        val sHasAudio = state.accessConfig.subtopicAudios.containsKey(
+                                            vm.subtopicAudioKey(state.currentBookId, unit.unitId, sIdx)
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (selected) p.accentSoft else p.bgApp,
+                                            border = BorderStroke(1.dp, if (selected) p.accentText else p.border),
+                                            modifier = Modifier
+                                                .widthIn(max = 200.dp)
+                                                .clickable { vm.selectSubtopicIdx(sIdx) }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (sHasAudio) {
+                                                    Icon(
+                                                        Icons.Rounded.Headphones,
+                                                        contentDescription = null,
+                                                        tint = if (selected) p.accentText else p.textMuted,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    "${sIdx + 1}. ${sItem.titleId}",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) p.accentText else p.textMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = p.gold,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column {
+                                    Text(
+                                        "Ringkasan Audio Belum Dipasang",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = p.textMain
+                                    )
+                                    Text(
+                                        activeSub.titleId,
+                                        fontSize = 11.sp,
+                                        color = p.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.accent,
+                                modifier = Modifier.clickable {
+                                    draftAudioDriveLink = ""
+                                    draftAudioTranscript = ""
+                                    draftAudioError = ""
+                                    editingAudioSubIdx = activeSubIdx
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Upload,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        "Pasang Audio Drive",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }
@@ -863,6 +1407,169 @@ fun ReaderScreen(
                         }
                     }
                     TextButton(onClick = { editingKajianKind = null }) {
+                        Text("Batal", color = p.textMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+        )
+    }
+
+    editingAudioSubIdx?.let { subIdx ->
+        val targetSub = unit.subtopics.getOrNull(subIdx)
+        val audioKey = vm.subtopicAudioKey(state.currentBookId, unit.unitId, subIdx)
+        val existingAudio = state.accessConfig.subtopicAudios[audioKey]
+        AlertDialog(
+            onDismissRequest = { editingAudioSubIdx = null },
+            containerColor = p.bgCard,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Headphones,
+                        contentDescription = null,
+                        tint = p.accentText,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        if (existingAudio != null) "Edit Audio Ringkasan Sub-bab" else "Pasang Audio Ringkasan Drive",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textMain
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = p.bgSubtle,
+                        border = BorderStroke(1.dp, p.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                "Unit ${unit.unitNumber} • Sub-bab #${subIdx + 1} (hlm. ${targetSub?.bookPage ?: page.bookPage})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.accentText
+                            )
+                            if (!targetSub?.titleId.isNullOrBlank()) {
+                                Text(
+                                    targetSub?.titleId.orEmpty(),
+                                    fontSize = 11.sp,
+                                    color = p.textMain
+                                )
+                            }
+                            Text(
+                                "Kunci: $audioKey",
+                                fontSize = 10.sp,
+                                color = p.textLight
+                            )
+                        }
+                    }
+
+                    Text(
+                        "Pastikan file audio di Google Drive (mazharhajid@gmail.com) sudah dibagikan sebagai \"Anyone with the link — Viewer\".",
+                        fontSize = 11.sp,
+                        color = p.textMuted
+                    )
+
+                    OutlinedTextField(
+                        value = draftAudioDriveLink,
+                        onValueChange = {
+                            draftAudioDriveLink = it
+                            if (draftAudioError.isNotBlank()) draftAudioError = ""
+                        },
+                        label = { Text("Link Google Drive atau File ID", fontSize = 12.sp) },
+                        placeholder = {
+                            Text(
+                                "https://drive.google.com/file/d/.../view",
+                                fontSize = 11.sp
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        OutlinedTextField(
+                            value = draftAudioTranscript,
+                            onValueChange = { draftAudioTranscript = it },
+                            label = {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text("Teks Ringkasan Arab (Opsional)", fontSize = 12.sp)
+                                }
+                            },
+                            placeholder = {
+                                Text(
+                                    "ملخص صوتي بالعربية (اختياري)...",
+                                    fontFamily = arabicFont,
+                                    fontSize = 13.sp
+                                )
+                            },
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                fontFamily = arabicFont,
+                                fontSize = 15.sp,
+                                lineHeight = 26.sp,
+                                textAlign = TextAlign.Right,
+                                color = p.textMain
+                            ),
+                            minLines = 3,
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (draftAudioError.isNotBlank()) {
+                        Text(
+                            draftAudioError,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.errorText
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val (ok, msg) = vm.saveSubtopicAudio(
+                            bookId = state.currentBookId,
+                            unitId = unit.unitId,
+                            subtopicIndex = subIdx,
+                            driveLinkInput = draftAudioDriveLink,
+                            summaryTextArInput = draftAudioTranscript
+                        )
+                        if (ok) {
+                            editingAudioSubIdx = null
+                        } else {
+                            draftAudioError = msg
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent)
+                ) {
+                    Text("Simpan", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (existingAudio != null) {
+                        TextButton(onClick = {
+                            vm.deleteSubtopicAudio(state.currentBookId, unit.unitId, subIdx)
+                            editingAudioSubIdx = null
+                        }) {
+                            Text("Hapus", color = p.errorText, fontSize = 12.sp)
+                        }
+                    }
+                    TextButton(onClick = { editingAudioSubIdx = null }) {
                         Text("Batal", color = p.textMuted, fontSize = 12.sp)
                     }
                 }

@@ -5,7 +5,8 @@ import type {
   CurrentUser,
   FlaggedQuestionItem,
   LeaderboardEntry,
-  ScoreSummaryPayload
+  ScoreSummaryPayload,
+  SubtopicAudioEntry
 } from '../types/library';
 
 export const DEFAULT_API_BASE_URL = 'https://elmumtaz.web-id.id/mudzakaroh-api/index.php';
@@ -26,6 +27,7 @@ export interface CloudAccessConfig {
   locked_materials: string[];
   locked_quizzes: string[];
   kajian_markers?: Record<string, BookKajianMarkers>;
+  subtopic_audios?: Record<string, SubtopicAudioEntry>;
 }
 
 export interface AuthResponse {
@@ -51,6 +53,12 @@ export function getApiBaseUrl(): string {
     }
   }
   return DEFAULT_API_BASE_URL;
+}
+
+export function getAudioStreamUrl(driveFileId: string): string {
+  const base = getApiBaseUrl();
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}action=stream_audio&id=${encodeURIComponent(driveFileId)}`;
 }
 
 export class ApiHttpError extends Error {

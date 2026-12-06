@@ -1,9 +1,13 @@
 import './styles/app.css';
+import { audioPlayer } from './services/audioPlayer';
 import {
   bmKey,
   buildKajianWhatsAppText,
   checkAppUpdate,
+  clearAllAudioCache,
   clearKajianMarker,
+  closeBulkAudioModal,
+  closeSubtopicAudioEditor,
   curBookMeta,
   curUnit,
   demoteSuperAdminWithCloud,
@@ -20,14 +24,21 @@ import {
   logoutWithCloud,
   notifyRender,
   openBook,
+  openBulkAudioModal,
+  openSubtopicAudioEditor,
+  playOrToggleSubtopicAudio,
   refreshAccessConfig,
+  refreshAudioCacheStats,
   registerStudentWithCloud,
   removeOfflineBook,
+  removeSubtopicAudioFromEditor,
   runAppUpdate,
   saveKajianMarkerOnCurrentPage,
   saveState,
+  saveSubtopicAudioFromEditor,
   scheduleCloudSync,
   state,
+  submitBulkAudioImport,
   submitResetStudentPassword,
   subscribe,
   syncAccessConfigToCloud,
@@ -92,10 +103,13 @@ function switchScreen(scr: ScreenName): void {
   if (state.screen === 'library' || state.screen === 'toc' || state.screen === 'progress') {
     void refreshAccessConfig();
   }
-  if (state.screen === 'progress' && state.authToken) {
-    void loadLeaderboard();
-    if (state.isSuperAdmin && state.adminUsers.length === 0) {
-      void loadAdminUsers();
+  if (state.screen === 'progress') {
+    void refreshAudioCacheStats();
+    if (state.authToken) {
+      void loadLeaderboard();
+      if (state.isSuperAdmin && state.adminUsers.length === 0) {
+        void loadAdminUsers();
+      }
     }
   }
 }
@@ -120,6 +134,7 @@ function openUnitReader(unitId: string, pageIdx = 0): void {
   if (isMaterialLocked(state.currentBookId, unitId)) return;
   state.kajianSelectionKind = null;
   state.kajianEditorKind = null;
+  state.selectedSubtopicIdx = null;
   state.currentUnitId = unitId;
   const u = curUnit();
   state.currentPageIdx = Math.max(0, Math.min(pageIdx, (u?.pages.length || 1) - 1));
@@ -138,7 +153,7 @@ function openUnitQuiz(unitId: string): void {
   notifyRender(true);
 }
 
-function jumpToBookPage(bp: number): void {
+function jumpToBookPage(bp: number, subtopicIdx?: number): void {
   const u = curUnit();
   if (!u) return;
   const idx = u.pages.findIndex((p) => p.book_page >= bp);
@@ -146,6 +161,7 @@ function jumpToBookPage(bp: number): void {
     state.kajianSelectionKind = null;
     state.kajianEditorKind = null;
     state.currentPageIdx = idx;
+    state.selectedSubtopicIdx = typeof subtopicIdx === 'number' && !Number.isNaN(subtopicIdx) ? subtopicIdx : null;
     saveState();
     notifyRender(true);
   }
@@ -158,6 +174,7 @@ function changePage(delta: number): void {
   if (next >= 0 && next < u.pages.length) {
     state.kajianSelectionKind = null;
     state.kajianEditorKind = null;
+    state.selectedSubtopicIdx = null;
     state.currentPageIdx = next;
     saveState();
     notifyRender(true);
@@ -524,7 +541,8 @@ function copyAccessConfig(): void {
     locked_books: Array.from(state.lockedBooks),
     locked_materials: Array.from(state.lockedMaterials),
     locked_quizzes: Array.from(state.lockedQuizzes),
-    kajian_markers: state.kajianMarkers
+    kajian_markers: state.kajianMarkers,
+    subtopic_audios: state.subtopicAudios
   };
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(JSON.stringify(cfg, null, 2)).catch(() => {});
@@ -558,6 +576,19 @@ function resetAllProgress(): void {
   state.confirmReset = false;
   scheduleCloudSync();
   notifyRender();
+}
+
+function jumpToActiveAudioSubtopic(): void {
+  const track = audioPlayer.getSnapshot().track;
+  if (!track) return;
+  const { bookId, unitId, subtopicIndex } = track.entry;
+  if (isMaterialLocked(bookId, unitId)) return;
+  const unit = state.booksData[bookId]?.units[unitId];
+  const sub = unit?.subtopics?.[subtopicIndex];
+  const targetPage = sub?.book_page || track.bookPage || 1;
+  const pageIdx = unit ? Math.max(0, unit.pages.findIndex((p) => p.book_page >= targetPage)) : 0;
+  state.selectedSubtopicIdx = subtopicIndex;
+  void ensureBookReadyAndOpen(bookId, 'reader', unitId, pageIdx);
 }
 
 function runEnterOrClickAction(action: string, el: HTMLElement): void {
@@ -595,9 +626,19 @@ function runEnterOrClickAction(action: string, el: HTMLElement): void {
     case 'open-unit-quiz':
       if (el.dataset.unitId) openUnitQuiz(el.dataset.unitId);
       break;
-    case 'jump-to-book-page':
-      jumpToBookPage(Number(el.dataset.bookPage || 1));
+    case 'jump-to-book-page': {
+      const sIdx = el.dataset.subtopicIdx !== undefined ? Number(el.dataset.subtopicIdx) : undefined;
+      jumpToBookPage(Number(el.dataset.bookPage || 1), sIdx);
       break;
+    }
+    case 'select-subtopic-idx': {
+      const sIdx = Number(el.dataset.subtopicIdx);
+      if (!Number.isNaN(sIdx) && sIdx >= 0) {
+        state.selectedSubtopicIdx = sIdx;
+        notifyRender();
+      }
+      break;
+    }
     case 'change-page':
       changePage(Number(el.dataset.delta || 0));
       break;
@@ -840,6 +881,57 @@ function runEnterOrClickAction(action: string, el: HTMLElement): void {
     case 'reset-all-progress':
       resetAllProgress();
       break;
+    case 'play-subtopic-audio':
+      if (el.dataset.bookId && el.dataset.unitId && el.dataset.subtopicIdx !== undefined) {
+        void playOrToggleSubtopicAudio(el.dataset.bookId, el.dataset.unitId, Number(el.dataset.subtopicIdx));
+      }
+      break;
+    case 'toggle-active-audio':
+      void audioPlayer.togglePlayPause();
+      break;
+    case 'cycle-audio-speed':
+      audioPlayer.cycleSpeed();
+      break;
+    case 'stop-active-audio':
+      audioPlayer.stop();
+      break;
+    case 'jump-to-active-audio':
+      jumpToActiveAudioSubtopic();
+      break;
+    case 'toggle-audio-transcript': {
+      const aKey = el.dataset.audioKey || '';
+      if (aKey) {
+        state.expandedAudioTranscriptKey = state.expandedAudioTranscriptKey === aKey ? null : aKey;
+        notifyRender();
+      }
+      break;
+    }
+    case 'clear-audio-cache':
+      void clearAllAudioCache();
+      break;
+    case 'open-subtopic-audio-editor':
+      if (el.dataset.bookId && el.dataset.unitId && el.dataset.subtopicIdx !== undefined) {
+        openSubtopicAudioEditor(el.dataset.bookId, el.dataset.unitId, Number(el.dataset.subtopicIdx));
+      }
+      break;
+    case 'close-subtopic-audio-editor':
+      closeSubtopicAudioEditor();
+      break;
+    case 'save-subtopic-audio':
+      saveSubtopicAudioFromEditor();
+      break;
+    case 'remove-subtopic-audio':
+      removeSubtopicAudioFromEditor();
+      break;
+    case 'open-bulk-audio-modal':
+      openBulkAudioModal();
+      break;
+    case 'close-bulk-audio-modal':
+      closeBulkAudioModal();
+      break;
+    case 'submit-bulk-audio-import':
+      submitBulkAudioImport();
+      break;
   }
 }
 
@@ -851,7 +943,7 @@ document.addEventListener('click', (ev) => {
 });
 
 document.addEventListener('input', (ev) => {
-  const target = ev.target as HTMLInputElement | null;
+  const target = ev.target as HTMLInputElement | HTMLTextAreaElement | null;
   const inputAction = target?.dataset?.inputAction;
   if (!target || !inputAction) return;
   switch (inputAction) {
@@ -893,6 +985,18 @@ document.addEventListener('input', (ev) => {
       break;
     case 'reset-new-password':
       state.resetNewPassword = target.value;
+      break;
+    case 'seek-audio':
+      audioPlayer.seekToPercent(Number(target.value || 0));
+      break;
+    case 'audio-draft-link':
+      state.audioDraftLink = target.value;
+      break;
+    case 'audio-draft-transcript':
+      state.audioDraftTranscript = target.value;
+      break;
+    case 'bulk-audio-input':
+      state.bulkAudioInput = target.value;
       break;
   }
 });

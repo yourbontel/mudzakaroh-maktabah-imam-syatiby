@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://elmumtaz.web-id.id https://raw.githubusercontent.com https://github.com https://objects.githubusercontent.com https://drive.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob: https://elmumtaz.web-id.id https://drive.google.com https://drive.usercontent.google.com https://*.googleusercontent.com; connect-src 'self' https://elmumtaz.web-id.id https://raw.githubusercontent.com https://github.com https://objects.githubusercontent.com https://drive.google.com https://drive.usercontent.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="theme-color" content="#0F5132" />
   <meta name="description" content="Mudzakaroh Maktabah Imam Syatiby — Perpustakaan digital kitab Islam klasik on-demand dengan pembaca dwibahasa dan latihan Arab-first." />
   <title>Mudzakaroh Maktabah Imam Syatiby</title>
@@ -55,6 +55,9 @@
           <p class="text-xs text-inkLight mt-1">Mengambil katalog library.json</p>
         </div>
       </main>
+
+      <!-- Floating / Docked Mini Audio Player Host -->
+      <div id="audioMiniPlayerHost" class="shrink-0 z-10"></div>
 
       <!-- Material 3 Bottom Navigation Bar (2 Tabs: Perpustakaan/Daftar Isi & Progres) -->
       <nav id="bottomNav" class="shrink-0 bg-paper border-t border-hairline px-4 pt-2 pb-1.5 grid grid-cols-2 gap-2 select-none z-10">

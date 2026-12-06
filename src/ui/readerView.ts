@@ -1,4 +1,14 @@
-import { bmKey, curUnit, isQuizLocked, state } from '../state/store';
+import { formatAudioTime } from '../services/audioCache';
+import { audioPlayer } from '../services/audioPlayer';
+import {
+  bmKey,
+  curUnit,
+  isMaterialLocked,
+  isQuizLocked,
+  resolveActiveSubtopicInfo,
+  state,
+  subtopicAudioKey
+} from '../state/store';
 import type { KajianMarkerEntry, KajianMarkerKind } from '../types/library';
 import {
   escapeHtml,
@@ -79,6 +89,7 @@ export function renderReader(): string {
   const totalPages = safeInt(u.pages.length);
   const bookmarked = Boolean(state.bookmarks[bmKey(state.currentBookId, u.unit_id, page.book_page)]);
   const quizLocked = isQuizLocked(state.currentBookId, u.unit_id);
+  const matLocked = isMaterialLocked(state.currentBookId, u.unit_id);
   const bookKajian = state.kajianMarkers[state.currentBookId];
   const isPlannedHere = Boolean(bookKajian?.planned && bookKajian.planned.unitId === u.unit_id && bookKajian.planned.bookPage === page.book_page);
   const isCompletedHere = Boolean(bookKajian?.completed && bookKajian.completed.unitId === u.unit_id && bookKajian.completed.bookPage === page.book_page);
@@ -105,20 +116,208 @@ export function renderReader(): string {
   const fontSize = Math.max(14, Math.min(36, safeInt(state.arabicFontSize, 22)));
   const bookPageNum = safeInt(page.book_page, 1);
 
-  const subChips = (u.subtopics || [])
-    .map((sub) => {
+  const subtopics = u.subtopics || [];
+  const { activeIdx: activeSubIdx, pageSubtopicIndices } = resolveActiveSubtopicInfo(
+    u,
+    bookPageNum,
+    state.selectedSubtopicIdx
+  );
+
+  const subChips = subtopics
+    .map((sub, idx) => {
       const subPage = safeInt(sub.book_page, 1);
-      const isActive = bookPageNum === subPage;
+      const isActive = idx === activeSubIdx;
+      const aKey = subtopicAudioKey(state.currentBookId, u.unit_id, idx);
+      const hasAudio = Boolean(state.subtopicAudios[aKey]);
       return `
-        <button data-action="jump-to-book-page" data-book-page="${subPage}" class="shrink-0 px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
+        <button data-action="jump-to-book-page" data-book-page="${subPage}" data-subtopic-idx="${idx}" class="shrink-0 px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
           isActive ? 'bg-emeraldSoft border-emeraldDeep text-emeraldDeep' : 'bg-paper border-hairline text-inkMuted'
         }">
-          <span class="block text-[10px] font-semibold text-goldMuted">hlm. ${subPage}</span>
+          <span class="flex items-center justify-between gap-1.5 text-[10px] font-semibold text-goldMuted">
+            <span>hlm. ${subPage}</span>
+            ${hasAudio ? `<i data-lucide="headphones" class="w-3 h-3 text-emeraldDeep"></i>` : ''}
+          </span>
           <span class="block text-[11px] font-medium max-w-[170px] truncate">${escapeHtml(sub.title_id)}</span>
         </button>
       `;
     })
     .join('');
+
+  let audioSummaryCardHtml = '';
+  if (!matLocked && activeSubIdx >= 0 && subtopics[activeSubIdx]) {
+    const activeSub = subtopics[activeSubIdx];
+    const activeKey = subtopicAudioKey(state.currentBookId, u.unit_id, activeSubIdx);
+    const activeAudio = state.subtopicAudios[activeKey];
+    const snap = audioPlayer.getSnapshot();
+    const isThisTrack = snap.track?.audioKey === activeKey;
+    const isPlaying = isThisTrack && snap.status === 'playing';
+    const isLoading = isThisTrack && snap.status === 'loading';
+    const isError = isThisTrack && snap.status === 'error';
+    const curTime = isThisTrack ? snap.currentTime : 0;
+    const dur = isThisTrack && snap.duration > 0 ? snap.duration : activeAudio?.durationSec || 0;
+    const pct = dur > 0 ? Math.max(0, Math.min(100, (curTime / dur) * 100)) : 0;
+    const isCached = Boolean(activeAudio && state.cachedAudioIds.has(activeAudio.driveFileId));
+    const speedText = `${snap.playbackRate}x`;
+    const transcriptOpen = state.expandedAudioTranscriptKey === activeKey;
+    const hasTranscript = Boolean(activeAudio?.summaryTextAr && activeAudio.summaryTextAr.trim());
+
+    const multiSubSwitcherHtml =
+      pageSubtopicIndices.length > 1
+        ? `
+          <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            ${pageSubtopicIndices
+              .map((sIdx) => {
+                const sObj = subtopics[sIdx];
+                const sHasAudio = Boolean(state.subtopicAudios[subtopicAudioKey(state.currentBookId, u.unit_id, sIdx)]);
+                const sel = sIdx === activeSubIdx;
+                return `
+                  <button data-action="select-subtopic-idx" data-subtopic-idx="${sIdx}" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold flex items-center gap-1 ${
+                    sel
+                      ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                      : 'bg-ivory border-hairline text-inkMuted'
+                  }">
+                    ${sHasAudio ? `<i data-lucide="headphones" class="w-3 h-3"></i>` : ''}
+                    <span class="max-w-[140px] truncate">${escapeHtml(sObj.title_id)}</span>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+        : '';
+
+    if (activeAudio) {
+      audioSummaryCardHtml = `
+        <section class="bg-paper border border-hairline rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emeraldDeep">
+                  <i data-lucide="headphones" class="w-3.5 h-3.5"></i>
+                  <span>Ringkasan Audio Arab</span>
+                </span>
+                <span class="font-arabic text-[11px] font-semibold text-goldMuted" dir="rtl">• مُلَخَّص صَوْتِي</span>
+                <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${
+                  isCached
+                    ? 'bg-emeraldSoft border-emeraldDeep/30 text-emeraldDeep'
+                    : 'bg-ivory border-hairline text-inkLight'
+                }">${isCached ? 'Offline' : 'Online'}</span>
+              </div>
+              <p class="font-arabic text-[13px] font-bold text-ink mt-1 leading-snug" dir="rtl">${escapeHtml(activeSub.title_ar)}</p>
+              <p class="text-[11px] text-inkMuted truncate">${escapeHtml(activeSub.title_id)}</p>
+            </div>
+            ${
+              state.isSuperAdmin
+                ? `
+              <button data-action="open-subtopic-audio-editor" data-book-id="${curBookEsc}" data-unit-id="${unitIdEsc}" data-subtopic-idx="${activeSubIdx}" class="shrink-0 px-2 py-1 rounded-lg bg-ivory border border-hairline text-[10px] font-semibold text-inkMuted hover:text-ink flex items-center gap-1">
+                <i data-lucide="pencil" class="w-3 h-3 text-goldMuted"></i>
+                <span>Edit</span>
+              </button>
+            `
+                : ''
+            }
+          </div>
+
+          ${multiSubSwitcherHtml}
+
+          <div class="flex items-center gap-2.5 bg-ivory border border-hairline rounded-xl px-2.5 py-2">
+            <button
+              data-action="play-subtopic-audio"
+              data-book-id="${curBookEsc}"
+              data-unit-id="${unitIdEsc}"
+              data-subtopic-idx="${activeSubIdx}"
+              class="w-9 h-9 rounded-full bg-emeraldDeep hover:bg-emeraldHover text-white flex items-center justify-center shrink-0 transition-colors"
+              title="${isPlaying ? 'Jeda Audio' : 'Putar Ringkasan Audio'}"
+            >
+              <i data-lucide="${isLoading ? 'loader-2' : isPlaying ? 'pause' : 'play'}" class="w-4 h-4 ${isLoading ? 'animate-spin' : ''}"></i>
+            </button>
+            <div class="flex-1 min-w-0 space-y-1">
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="0.5"
+                value="${pct.toFixed(1)}"
+                data-input-action="seek-audio"
+                data-audio-seek-key="${escapeHtml(activeKey)}"
+                ${!isThisTrack ? 'disabled' : ''}
+                class="w-full h-1.5 accent-emeraldDeep cursor-pointer disabled:opacity-50"
+              />
+              <div class="flex items-center justify-between text-[10px] font-medium text-inkLight">
+                <span data-audio-cur-key="${escapeHtml(activeKey)}">${formatAudioTime(curTime)}</span>
+                <span data-audio-dur-key="${escapeHtml(activeKey)}">${dur > 0 ? formatAudioTime(dur) : '--:--'}</span>
+              </div>
+            </div>
+            <button
+              data-action="cycle-audio-speed"
+              class="shrink-0 px-2 py-1 rounded-lg bg-paper border border-hairline text-[10px] font-bold text-ink hover:border-emeraldDeep"
+              title="Ubah kecepatan putar"
+            >${escapeHtml(speedText)}</button>
+          </div>
+
+          ${
+            isError && snap.errorMessage
+              ? `<p class="text-[11px] text-[#B91C1C] bg-[#FEF2F2] border border-[#B91C1C]/25 rounded-lg px-2.5 py-1.5">${escapeHtml(snap.errorMessage)}</p>`
+              : ''
+          }
+
+          ${
+            hasTranscript
+              ? `
+            <div class="pt-0.5">
+              <button
+                data-action="toggle-audio-transcript"
+                data-audio-key="${escapeHtml(activeKey)}"
+                class="w-full py-1.5 px-2.5 rounded-xl bg-ivory border border-hairline text-[11px] font-semibold text-ink flex items-center justify-between gap-2 hover:border-emeraldDeep/40"
+              >
+                <span class="flex items-center gap-1.5">
+                  <i data-lucide="file-text" class="w-3.5 h-3.5 text-goldMuted"></i>
+                  <span>${transcriptOpen ? 'Sembunyikan Teks Ringkasan Arab' : 'Lihat Teks Ringkasan Arab (النص)'}</span>
+                </span>
+                <i data-lucide="${transcriptOpen ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5 text-inkLight"></i>
+              </button>
+              ${
+                transcriptOpen
+                  ? `
+                <div class="mt-2 p-3 rounded-xl bg-ivory/70 border border-hairline font-ar-${escapeHtml(state.readerFont)} arabic-body text-right" dir="rtl" style="font-size: ${Math.max(16, fontSize - 2)}px;">
+                  ${formatArabicKitab(activeAudio.summaryTextAr || '', state.showHarakat)}
+                </div>
+              `
+                  : ''
+              }
+            </div>
+          `
+              : ''
+          }
+        </section>
+      `;
+    } else if (state.isSuperAdmin) {
+      audioSummaryCardHtml = `
+        <section class="bg-paper/80 border border-dashed border-goldMuted/50 rounded-2xl p-3 space-y-2">
+          ${multiSubSwitcherHtml}
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-goldMuted flex items-center gap-1">
+                <i data-lucide="headphones" class="w-3.5 h-3.5"></i>
+                <span>Ringkasan Audio Belum Dipasang</span>
+              </p>
+              <p class="text-[11px] text-inkMuted truncate mt-0.5">Sub-bab #${activeSubIdx + 1}: ${escapeHtml(activeSub.title_id)}</p>
+            </div>
+            <button
+              data-action="open-subtopic-audio-editor"
+              data-book-id="${curBookEsc}"
+              data-unit-id="${unitIdEsc}"
+              data-subtopic-idx="${activeSubIdx}"
+              class="shrink-0 px-2.5 py-1.5 rounded-xl bg-emeraldDeep text-white text-[11px] font-semibold flex items-center gap-1 hover:bg-emeraldHover"
+            >
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>Pasang Audio Drive</span>
+            </button>
+          </div>
+        </section>
+      `;
+    }
+  }
 
   return `
     <div class="p-4 space-y-3">
@@ -183,6 +382,8 @@ export function renderReader(): string {
       `
           : ''
       }
+
+      ${audioSummaryCardHtml}
 
       <article class="bg-paper border border-hairline rounded-2xl overflow-hidden">
         <div class="bg-ivory/70 px-4 py-2.5 border-b border-hairline flex items-center justify-between gap-2">

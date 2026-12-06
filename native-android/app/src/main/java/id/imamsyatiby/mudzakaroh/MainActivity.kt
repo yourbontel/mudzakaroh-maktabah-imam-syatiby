@@ -151,6 +151,121 @@ fun MudzakarohAppRoot(
                 bottomBar = {
                     Surface(color = p.bgCard) {
                         Column {
+                            val audioState = state.audioPlayerState
+                            val showMiniPlayer = run {
+                                val track = audioState.track
+                                if (track == null || audioState.status == id.imamsyatiby.mudzakaroh.model.AudioPlaybackStatus.IDLE) {
+                                    false
+                                } else if (state.screen == AppScreen.READER) {
+                                    val curU = state.booksData[state.currentBookId]?.units?.get(state.currentUnitId)
+                                    val curP = curU?.pages?.getOrNull(state.currentPageIdx) ?: curU?.pages?.firstOrNull()
+                                    if (curU != null && curP != null) {
+                                        val (aIdx, _) = vm.resolveActiveSubtopicInfo(curU, curP.bookPage, state.selectedSubtopicIdx)
+                                        !(aIdx >= 0 && vm.subtopicAudioKey(state.currentBookId, curU.unitId, aIdx) == track.audioKey)
+                                    } else {
+                                        true
+                                    }
+                                } else {
+                                    true
+                                }
+                            }
+                            if (showMiniPlayer && audioState.track != null) {
+                                val track = audioState.track
+                                val isPlaying = audioState.status == id.imamsyatiby.mudzakaroh.model.AudioPlaybackStatus.PLAYING
+                                val isLoading = audioState.status == id.imamsyatiby.mudzakaroh.model.AudioPlaybackStatus.LOADING
+                                val progress = if (audioState.durationMs > 0L) {
+                                    (audioState.currentPositionMs.toFloat() / audioState.durationMs.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                HorizontalDivider(color = p.border)
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                                    color = p.accent,
+                                    trackColor = p.bgApp
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(p.bgCard)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(androidx.compose.foundation.shape.CircleShape)
+                                            .background(p.accent)
+                                            .clickable { vm.toggleActiveAudioPlayPause() },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isLoading) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                contentDescription = if (isPlaying) "Jeda" else "Putar",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { vm.jumpToActiveAudioSubtopic() }
+                                    ) {
+                                        Text(
+                                            track.subtopicTitleId,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = p.textMain,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val timeTxt = if (audioState.durationMs > 0L) {
+                                            "${vm.formatAudioTimeMs(audioState.currentPositionMs)} / ${vm.formatAudioTimeMs(audioState.durationMs)}"
+                                        } else {
+                                            vm.formatAudioTimeMs(audioState.currentPositionMs)
+                                        }
+                                        Text(
+                                            "Unit ${track.unitNumber} • hlm. ${track.bookPage} • $timeTxt",
+                                            fontSize = 10.sp,
+                                            color = p.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = p.bgApp,
+                                        border = BorderStroke(1.dp, p.border),
+                                        modifier = Modifier.clickable { vm.cycleAudioSpeed() }
+                                    ) {
+                                        val spd = audioState.playbackSpeed
+                                        val spdLabel = if (spd == 1.0f) "1x" else "${spd}x"
+                                        Text(
+                                            spdLabel,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = p.textMain,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { vm.stopAudio() },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = p.textLight, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
                             HorizontalDivider(color = p.border)
                             NavigationBar(
                                 containerColor = p.bgCard,

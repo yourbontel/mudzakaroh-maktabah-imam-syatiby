@@ -14,8 +14,9 @@ if ($isAllowedOrigin) {
     header('Vary: Origin');
 }
 
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
+header('Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, Range');
+header('Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, Content-Type');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
@@ -48,7 +49,7 @@ function readJsonBody(): array
     if (!$raw) {
         return [];
     }
-    if (strlen($raw) > 2 * 1024 * 1024) {
+    if (strlen($raw) > 4 * 1024 * 1024) {
         respond(413, ['ok' => false, 'error' => 'Payload terlalu besar']);
     }
     $decoded = json_decode($raw, true);
@@ -437,6 +438,300 @@ function sanitizeKajianMarkers($raw): array|stdClass
     return count($out) > 0 ? $out : new stdClass();
 }
 
+function truncateSafeMultiline(string $val, int $maxLen): string
+{
+    $clean = str_replace(["\r\n", "\r", "\0"], ["\n", "\n", ''], strip_tags($val));
+    $clean = trim($clean);
+    if (function_exists('mb_substr')) {
+        return mb_substr($clean, 0, $maxLen, 'UTF-8');
+    }
+    return substr($clean, 0, $maxLen);
+}
+
+function extractDriveFileId(string $raw): string
+{
+    $trimmed = trim($raw);
+    if ($trimmed === '') {
+        return '';
+    }
+    if (preg_match('/^[a-zA-Z0-9_-]{10,80}$/', $trimmed) === 1) {
+        return $trimmed;
+    }
+    $parts = @parse_url($trimmed);
+    if (!is_array($parts) || empty($parts['host'])) {
+        return '';
+    }
+    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+    $host = strtolower((string) $parts['host']);
+    $allowedHosts = ['drive.google.com', 'docs.google.com', 'drive.usercontent.google.com'];
+    if (($scheme !== 'https' && $scheme !== 'http') || !in_array($host, $allowedHosts, true)) {
+        return '';
+    }
+    if (preg_match('#/file/d/([a-zA-Z0-9_-]{10,80})#', $trimmed, $m) === 1) {
+        return $m[1];
+    }
+    if (preg_match('#[?&]id=([a-zA-Z0-9_-]{10,80})#', $trimmed, $m) === 1) {
+        return $m[1];
+    }
+    if (preg_match('#/d/([a-zA-Z0-9_-]{10,80})#', $trimmed, $m) === 1) {
+        return $m[1];
+    }
+    return '';
+}
+
+function sanitizeSubtopicAudios($raw): array|stdClass
+{
+    if (!is_array($raw)) {
+        return new stdClass();
+    }
+    $out = [];
+    foreach ($raw as $rawKey => $item) {
+        if (count($out) >= 2000) break;
+        if (!is_array($item)) continue;
+
+        $bookId = (string) ($item['bookId'] ?? '');
+        $unitId = (string) ($item['unitId'] ?? '');
+        $subIdx = isset($item['subtopicIndex']) && is_numeric($item['subtopicIndex'])
+            ? (int) $item['subtopicIndex']
+            : -1;
+
+        if (($bookId === '' || $unitId === '' || $subIdx < 0) && is_string($rawKey)) {
+            $parts = explode('::', $rawKey);
+            if (count($parts) === 3 && is_numeric($parts[2])) {
+                if ($bookId === '') $bookId = $parts[0];
+                if ($unitId === '') $unitId = $parts[1];
+                if ($subIdx < 0) $subIdx = (int) $parts[2];
+            }
+        }
+
+        if (!isSafeKey($bookId, 80) || !isSafeKey($unitId, 80) || $subIdx < 0 || $subIdx > 500) {
+            continue;
+        }
+
+        $driveFileId = extractDriveFileId((string) ($item['driveFileId'] ?? ($item['driveUrl'] ?? '')));
+        if ($driveFileId === '') {
+            continue;
+        }
+
+        $canonicalKey = $bookId . '::' . $unitId . '::' . $subIdx;
+        $entry = [
+            'bookId' => $bookId,
+            'unitId' => $unitId,
+            'subtopicIndex' => $subIdx,
+            'driveFileId' => $driveFileId,
+            'driveUrl' => 'https://drive.google.com/file/d/' . $driveFileId . '/view?usp=sharing',
+            'titleAr' => truncateSafe((string) ($item['titleAr'] ?? ''), 200),
+            'titleId' => truncateSafe((string) ($item['titleId'] ?? ''), 200),
+            'updatedAt' => truncateSafe((string) ($item['updatedAt'] ?? gmdate('Y-m-d')), 32),
+            'updatedBy' => 'Super Admin',
+        ];
+
+        if (isset($item['durationSec']) && is_numeric($item['durationSec'])) {
+            $dur = (int) $item['durationSec'];
+            if ($dur > 0 && $dur <= 14400) {
+                $entry['durationSec'] = $dur;
+            }
+        }
+
+        $summaryText = truncateSafeMultiline((string) ($item['summaryTextAr'] ?? ''), 6000);
+        if ($summaryText !== '') {
+            $entry['summaryTextAr'] = $summaryText;
+        }
+
+        $out[$canonicalKey] = $entry;
+    }
+    return count($out) > 0 ? $out : new stdClass();
+}
+
+function isAllowedDriveAudioUrl(string $url): bool
+{
+    $parts = parse_url($url);
+    if (!is_array($parts)) {
+        return false;
+    }
+    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+    $host = strtolower((string) ($parts['host'] ?? ''));
+    if ($scheme !== 'https' || $host === '') {
+        return false;
+    }
+    if (in_array($host, ['drive.google.com', 'drive.usercontent.google.com', 'docs.google.com'], true)) {
+        return true;
+    }
+    return str_ends_with($host, '.googleusercontent.com');
+}
+
+function streamDriveAudioFromUrl(string $targetUrl, string $rangeHeader, bool $isHead): array
+{
+    if (!function_exists('curl_init')) {
+        return ['ok' => false, 'status' => 500, 'error' => 'Ekstensi PHP cURL tidak tersedia di server.'];
+    }
+
+    $maxBytes = 50 * 1024 * 1024;
+    $upstreamStatus = 0;
+    $upstreamHeaders = [];
+    $headersSent = false;
+    $bytesSent = 0;
+    $abortReason = '';
+
+    $ch = curl_init($targetUrl);
+    $reqHeaders = [
+        'User-Agent: MudzakarohAudioProxy/1.0',
+        'Accept: audio/*,application/octet-stream;q=0.9,*/*;q=0.5',
+    ];
+    if ($rangeHeader !== '' && preg_match('/^bytes=\d*-\d*(,\s*\d*-\d*)*$/i', $rangeHeader) === 1) {
+        $reqHeaders[] = 'Range: ' . $rangeHeader;
+    }
+
+    curl_setopt_array($ch, [
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 6,
+        CURLOPT_CONNECTTIMEOUT => 12,
+        CURLOPT_TIMEOUT => 180,
+        CURLOPT_HTTPHEADER => $reqHeaders,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_NOBODY => $isHead,
+        CURLOPT_RETURNTRANSFER => false,
+    ]);
+    if (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTPS')) {
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    }
+    if (defined('CURLOPT_REDIR_PROTOCOLS') && defined('CURLPROTO_HTTPS')) {
+        curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+    }
+
+    curl_setopt($ch, CURLOPT_HEADERFUNCTION, function ($curl, string $headerLine) use (&$upstreamStatus, &$upstreamHeaders): int {
+        $len = strlen($headerLine);
+        $trimmed = trim($headerLine);
+        if ($trimmed === '') {
+            return $len;
+        }
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#i', $trimmed, $m) === 1) {
+            $upstreamStatus = (int) $m[1];
+            $upstreamHeaders = [];
+            return $len;
+        }
+        $colon = strpos($trimmed, ':');
+        if ($colon !== false) {
+            $name = strtolower(trim(substr($trimmed, 0, $colon)));
+            $val = trim(substr($trimmed, $colon + 1));
+            $upstreamHeaders[$name] = $val;
+        }
+        return $len;
+    });
+
+    if (!$isHead) {
+        curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($curl, string $chunk) use (
+            &$upstreamStatus,
+            &$upstreamHeaders,
+            &$headersSent,
+            &$bytesSent,
+            &$abortReason,
+            $maxBytes
+        ): int {
+            $chunkLen = strlen($chunk);
+            if ($chunkLen === 0) {
+                return 0;
+            }
+            if (!$headersSent) {
+                $effectiveUrl = (string) curl_getinfo($curl, CURLINFO_EFFECTIVE_URL);
+                if (!isAllowedDriveAudioUrl($effectiveUrl)) {
+                    $abortReason = 'Redirect host audio tidak diizinkan.';
+                    return 0;
+                }
+                if ($upstreamStatus !== 200 && $upstreamStatus !== 206) {
+                    $abortReason = 'File audio Google Drive mengembalikan HTTP ' . $upstreamStatus . '.';
+                    return 0;
+                }
+                $ct = strtolower((string) ($upstreamHeaders['content-type'] ?? ''));
+                $headSample = ltrim(substr($chunk, 0, 200));
+                if (
+                    str_contains($ct, 'text/html') ||
+                    stripos($headSample, '<!doctype html') === 0 ||
+                    stripos($headSample, '<html') === 0
+                ) {
+                    $abortReason = 'File Google Drive mengembalikan HTML. Pastikan akses folder/file diset "Siapa saja yang memiliki link — Pelihat".';
+                    return 0;
+                }
+
+                $outCt = ($ct !== '' && !str_contains($ct, 'octet-stream'))
+                    ? (string) $upstreamHeaders['content-type']
+                    : 'audio/mpeg';
+
+                if (str_contains($outCt, ';')) {
+                    $outCt = trim(explode(';', $outCt, 2)[0]);
+                }
+
+                while (ob_get_level() > 0) {
+                    @ob_end_clean();
+                }
+
+                http_response_code($upstreamStatus);
+                header('Content-Type: ' . $outCt);
+                header('Cache-Control: public, max-age=86400');
+                header('Pragma: public');
+                header('Accept-Ranges: bytes');
+                if (isset($upstreamHeaders['content-length']) && ctype_digit($upstreamHeaders['content-length'])) {
+                    header('Content-Length: ' . $upstreamHeaders['content-length']);
+                }
+                if (isset($upstreamHeaders['content-range'])) {
+                    header('Content-Range: ' . $upstreamHeaders['content-range']);
+                }
+                $headersSent = true;
+            }
+
+            $bytesSent += $chunkLen;
+            if ($bytesSent > $maxBytes) {
+                $abortReason = 'Ukuran file audio melebihi batas maksimum 50 MB.';
+                return 0;
+            }
+            echo $chunk;
+            flush();
+            return $chunkLen;
+        });
+    }
+
+    $ok = curl_exec($ch);
+    $curlErr = curl_error($ch);
+    $effectiveUrl = (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
+    curl_close($ch);
+
+    if ($isHead) {
+        if (!$ok || !isAllowedDriveAudioUrl($effectiveUrl) || ($upstreamStatus !== 200 && $upstreamStatus !== 206)) {
+            return ['ok' => false, 'status' => 502, 'error' => $curlErr ?: 'Gagal memeriksa file audio Google Drive.'];
+        }
+        $ct = strtolower((string) ($upstreamHeaders['content-type'] ?? ''));
+        if (str_contains($ct, 'text/html')) {
+            return ['ok' => false, 'status' => 502, 'error' => 'File Google Drive belum diset publik (Anyone with the link - Viewer).'];
+        }
+        $outCt = ($ct !== '' && !str_contains($ct, 'octet-stream'))
+            ? trim(explode(';', (string) $upstreamHeaders['content-type'], 2)[0])
+            : 'audio/mpeg';
+        http_response_code($upstreamStatus);
+        header('Content-Type: ' . $outCt);
+        header('Cache-Control: public, max-age=86400');
+        header('Pragma: public');
+        header('Accept-Ranges: bytes');
+        if (isset($upstreamHeaders['content-length']) && ctype_digit($upstreamHeaders['content-length'])) {
+            header('Content-Length: ' . $upstreamHeaders['content-length']);
+        }
+        if (isset($upstreamHeaders['content-range'])) {
+            header('Content-Range: ' . $upstreamHeaders['content-range']);
+        }
+        return ['ok' => true, 'headersSent' => true];
+    }
+
+    if ($headersSent) {
+        return ['ok' => true, 'headersSent' => true];
+    }
+
+    return [
+        'ok' => false,
+        'status' => ($upstreamStatus === 404 ? 404 : 502),
+        'error' => $abortReason !== '' ? $abortReason : ($curlErr !== '' ? 'Gagal mengambil audio: ' . $curlErr : 'Gagal memutar file audio dari Google Drive.'),
+    ];
+}
+
 function loadUserProgressRow(PDO $pdo, int $userId): array
 {
     $stmt = $pdo->prepare('SELECT * FROM mudzakaroh_progress WHERE user_id = ? LIMIT 1');
@@ -472,6 +767,7 @@ function loadAccessConfig(PDO $pdo): array
         'locked_materials' => [],
         'locked_quizzes' => [],
         'kajian_markers' => new stdClass(),
+        'subtopic_audios' => new stdClass(),
     ];
     if (!$row) {
         return $default;
@@ -481,6 +777,7 @@ function loadAccessConfig(PDO $pdo): array
         return $default;
     }
     $cfg['kajian_markers'] = sanitizeKajianMarkers($cfg['kajian_markers'] ?? null);
+    $cfg['subtopic_audios'] = sanitizeSubtopicAudios($cfg['subtopic_audios'] ?? null);
     return $cfg;
 }
 
@@ -508,7 +805,11 @@ $postActions = [
     'change_admin_pin',
 ];
 
-if (in_array($action, $getActions, true) && $method !== 'GET') {
+if ($action === 'stream_audio') {
+    if ($method !== 'GET' && $method !== 'HEAD') {
+        respond(405, ['ok' => false, 'error' => 'Metode HTTP harus GET atau HEAD untuk stream_audio.']);
+    }
+} elseif (in_array($action, $getActions, true) && $method !== 'GET') {
     respond(405, ['ok' => false, 'error' => 'Metode HTTP harus GET untuk action ini.']);
 }
 if (in_array($action, $postActions, true) && $method !== 'POST') {
@@ -516,6 +817,50 @@ if (in_array($action, $postActions, true) && $method !== 'POST') {
 }
 
 switch ($action) {
+    case 'stream_audio': {
+        $rawId = trim((string) ($_GET['id'] ?? ''));
+        $fileId = extractDriveFileId($rawId);
+        if ($fileId === '') {
+            respond(400, ['ok' => false, 'error' => 'ID file Google Drive tidak valid.']);
+        }
+
+        // Strict allowlist: hanya izinkan File ID yang benar-benar terdaftar di subtopic_audios
+        $cfg = loadAccessConfig($pdo);
+        $audios = is_array($cfg['subtopic_audios'] ?? null) ? $cfg['subtopic_audios'] : [];
+        $registered = false;
+        foreach ($audios as $entry) {
+            if (is_array($entry) && (($entry['driveFileId'] ?? '') === $fileId)) {
+                $registered = true;
+                break;
+            }
+        }
+        if (!$registered) {
+            respond(404, ['ok' => false, 'error' => 'Audio sub-bab tidak terdaftar pada sistem.']);
+        }
+
+        $rangeHeader = trim((string) ($_SERVER['HTTP_RANGE'] ?? ''));
+        $isHead = ($method === 'HEAD');
+        $candidates = [
+            'https://drive.usercontent.google.com/download?id=' . rawurlencode($fileId) . '&export=download&confirm=t',
+            'https://drive.google.com/uc?export=download&confirm=t&id=' . rawurlencode($fileId),
+        ];
+
+        $lastErr = ['status' => 502, 'error' => 'Gagal memutar file audio dari Google Drive.'];
+        foreach ($candidates as $url) {
+            $res = streamDriveAudioFromUrl($url, $rangeHeader, $isHead);
+            if (!empty($res['ok'])) {
+                exit;
+            }
+            $lastErr = $res;
+        }
+
+        respond((int) ($lastErr['status'] ?? 502), [
+            'ok' => false,
+            'error' => (string) ($lastErr['error'] ?? 'Gagal memutar file audio dari Google Drive.'),
+        ]);
+        break;
+    }
+
     case 'health':
         respond(200, [
             'ok' => true,
@@ -952,10 +1297,16 @@ switch ($action) {
             respond(403, ['ok' => false, 'error' => 'Akses ditolak. Memerlukan sesi Super Admin.']);
         }
         $body = readJsonBody();
+        $existingCfg = loadAccessConfig($pdo);
         $lockedBooks = sanitizeCompletedUnits($body['locked_books'] ?? null);
         $lockedMaterials = sanitizeCompletedUnits($body['locked_materials'] ?? null);
         $lockedQuizzes = sanitizeCompletedUnits($body['locked_quizzes'] ?? null);
-        $kajianMarkers = sanitizeKajianMarkers($body['kajian_markers'] ?? null);
+        $kajianMarkers = array_key_exists('kajian_markers', $body)
+            ? sanitizeKajianMarkers($body['kajian_markers'])
+            : $existingCfg['kajian_markers'];
+        $subtopicAudios = array_key_exists('subtopic_audios', $body)
+            ? sanitizeSubtopicAudios($body['subtopic_audios'])
+            : $existingCfg['subtopic_audios'];
 
         $cfg = [
             'updated_at' => gmdate('Y-m-d'),
@@ -963,6 +1314,7 @@ switch ($action) {
             'locked_materials' => $lockedMaterials,
             'locked_quizzes' => $lockedQuizzes,
             'kajian_markers' => $kajianMarkers,
+            'subtopic_audios' => $subtopicAudios,
         ];
         $cfgJson = json_encode($cfg, JSON_UNESCAPED_UNICODE);
         $chk = $pdo->query('SELECT id FROM mudzakaroh_access_config WHERE id = 1 LIMIT 1')->fetch();
