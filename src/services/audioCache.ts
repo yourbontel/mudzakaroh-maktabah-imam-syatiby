@@ -1,4 +1,5 @@
-import type { BookData, SubtopicAudioEntry } from '../types/library';
+import JSZip from 'jszip';
+import type { AudioManifest, AudioPackItem, BookData, SubtopicAudioEntry } from '../types/library';
 import { isSafeId } from '../utils/formatters';
 
 const AUDIO_DB_NAME = 'mudzakaroh_audio_cache_v1';
@@ -340,3 +341,185 @@ export const audioCache = {
     }
   }
 };
+
+export const DEFAULT_AUDIO_MANIFEST: AudioManifest = {
+  schema_version: '1.0',
+  updated_at: '2026-12-06',
+  language: 'ar',
+  format: 'mp3_32kbps_mono_22khz',
+  total_tracks: 203,
+  drive_folder_url: 'https://drive.google.com/drive/folders/15FPFDm5wB0s1NcZh5GDMOJGZpeJ0f3nh',
+  books: {
+    taqrib_dar_taarudh: {
+      total_tracks: 35,
+      packages: [
+        {
+          part: 1,
+          units: [1, 5],
+          track_count: 20,
+          filename: 'taqrib_audio_part1_u01_u05.zip',
+          size_bytes: 5146539,
+          drive_file_id: '194a9xJX8Q7UP2jjDb78wZEZIpp9nmbJy'
+        },
+        {
+          part: 2,
+          units: [6, 11],
+          track_count: 15,
+          filename: 'taqrib_audio_part2_u06_u11.zip',
+          size_bytes: 3795281,
+          drive_file_id: '1JTqTsN01UTiaQY-4HYx_ySrjnDUPO8Mh'
+        }
+      ]
+    },
+    ushul_fiqh_sulami: {
+      total_tracks: 168,
+      packages: [
+        {
+          part: 1,
+          units: [1, 5],
+          track_count: 26,
+          filename: 'ushul_audio_part1_u01_u05.zip',
+          size_bytes: 6864147,
+          drive_file_id: '13pdHbn2eOs__LQdkXb5X5HgLUVN4rCzF'
+        },
+        {
+          part: 2,
+          units: [6, 10],
+          track_count: 22,
+          filename: 'ushul_audio_part2_u06_u10.zip',
+          size_bytes: 6187649,
+          drive_file_id: '1H2MbSfVI68XsbEucKLiLNxwvNPjfPtkB'
+        },
+        {
+          part: 3,
+          units: [11, 13],
+          track_count: 23,
+          filename: 'ushul_audio_part3_u11_u13.zip',
+          size_bytes: 5996285,
+          drive_file_id: '1t-kGT6zm1uoQdogT3_nGI4SJwowZ_y_D'
+        },
+        {
+          part: 4,
+          units: [14, 17],
+          track_count: 20,
+          filename: 'ushul_audio_part4_u14_u17.zip',
+          size_bytes: 5263947,
+          drive_file_id: '1ooYIrt3oq7TtpWiK_Y1lvMGzBCmj8owt'
+        },
+        {
+          part: 5,
+          units: [18, 20],
+          track_count: 27,
+          filename: 'ushul_audio_part5_u18_u20.zip',
+          size_bytes: 6900359,
+          drive_file_id: '158OHt4WGBoan_5SY9fKXS2y-Hdra8BdL'
+        },
+        {
+          part: 6,
+          units: [21, 25],
+          track_count: 22,
+          filename: 'ushul_audio_part6_u21_u25.zip',
+          size_bytes: 5876165,
+          drive_file_id: '1WeLg068J_tIjSN-rKZCG2ObnnJYjgL8I'
+        },
+        {
+          part: 7,
+          units: [26, 31],
+          track_count: 28,
+          filename: 'ushul_audio_part7_u26_u31.zip',
+          size_bytes: 7381487,
+          drive_file_id: '1gBcW3EozYClhRV7zPRot6AIW8dhlJMT7'
+        }
+      ]
+    }
+  }
+};
+
+export function parseUnitNumberFromId(unitId: string, fallback = 0): number {
+  const m = (unitId || '').match(/(\d+)/);
+  if (m && m[1]) {
+    const n = parseInt(m[1], 10);
+    if (Number.isFinite(n) && n >= 1) return n;
+  }
+  return fallback;
+}
+
+export function packTrackCacheKey(bookId: string, unitNumber: number, subtopicIndex: number): string {
+  const uPad = String(Math.max(1, unitNumber)).padStart(2, '0');
+  const sPad = String(Math.max(1, subtopicIndex + 1)).padStart(2, '0');
+  return `pack_${bookId}_u${uPad}_s${sPad}`;
+}
+
+export function findAudioPackForUnit(
+  manifest: AudioManifest | null | undefined,
+  bookId: string,
+  unitNumber: number
+): AudioPackItem | null {
+  if (!manifest || !bookId || unitNumber < 1) return null;
+  const bookCfg = manifest.books?.[bookId];
+  if (!bookCfg || !Array.isArray(bookCfg.packages)) return null;
+  for (const pkg of bookCfg.packages) {
+    if (Array.isArray(pkg.units) && pkg.units.length >= 2) {
+      if (unitNumber >= pkg.units[0] && unitNumber <= pkg.units[1]) {
+        return pkg;
+      }
+    }
+  }
+  return null;
+}
+
+export async function loadAudioManifest(): Promise<AudioManifest> {
+  try {
+    const res = await fetch('./data/audio_manifest.json', { cache: 'no-cache' });
+    if (res.ok) {
+      const json = (await res.json()) as AudioManifest;
+      if (json && json.books && typeof json.books === 'object') {
+        return json;
+      }
+    }
+  } catch {
+    // Fallback to built-in verified manifest
+  }
+  return DEFAULT_AUDIO_MANIFEST;
+}
+
+const PACK_TRACK_NAME_RE = /u(\d{1,3})_s(\d{1,3})\.mp3$/i;
+
+export async function downloadAndUnpackAudioPack(
+  packZipUrl: string,
+  bookId: string,
+  targetCacheKey: string,
+  signal?: AbortSignal
+): Promise<Blob | null> {
+  const res = await fetch(packZipUrl, { signal });
+  if (!res.ok) return null;
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/html') || ct.includes('application/json')) return null;
+
+  const arrayBuf = await res.arrayBuffer();
+  if (signal?.aborted || arrayBuf.byteLength < 100) return null;
+
+  const zip = await JSZip.loadAsync(arrayBuf);
+  let targetBlob: Blob | null = null;
+
+  const entries = Object.values(zip.files);
+  for (const file of entries) {
+    if (file.dir) continue;
+    const m = file.name.match(PACK_TRACK_NAME_RE);
+    if (!m) continue;
+    const uNum = parseInt(m[1], 10);
+    const sNum = parseInt(m[2], 10);
+    if (!Number.isFinite(uNum) || !Number.isFinite(sNum) || uNum < 1 || sNum < 1) continue;
+
+    const blob = await file.async('blob');
+    if (signal?.aborted || blob.size === 0) continue;
+    const mp3Blob = new Blob([blob], { type: 'audio/mpeg' });
+    const cacheKey = packTrackCacheKey(bookId, uNum, sNum - 1);
+    await audioCache.save(cacheKey, mp3Blob, 'audio/mpeg');
+    if (cacheKey === targetCacheKey) {
+      targetBlob = mp3Blob;
+    }
+  }
+
+  return targetBlob;
+}

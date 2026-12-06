@@ -111,7 +111,7 @@ fun ProgressScreen(
                                 buildString {
                                     append(state.currentUser?.classCode ?: "Pelajar")
                                     if (state.currentUser?.isAdmin == true) {
-                                        append(" • ${state.accessConfig.lockedBooks.size} kitab, ${state.accessConfig.lockedMaterials.size} materi, ${state.accessConfig.lockedQuizzes.size} soal dikunci • ${state.accessConfig.subtopicAudios.size} audio")
+                                        append(" • ${state.accessConfig.lockedBooks.size} kitab, ${state.accessConfig.lockedMaterials.size} materi, ${state.accessConfig.lockedQuizzes.size} soal dikunci • ${vm.getTotalConfiguredAudios()} audio")
                                     }
                                 },
                                 fontSize = 11.sp,
@@ -217,7 +217,7 @@ fun ProgressScreen(
                         Icon(Icons.Rounded.Upload, contentDescription = null, tint = p.accentText, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "Impor Massal Audio Drive (JSON • ${state.accessConfig.subtopicAudios.size} terpasang)",
+                            "Impor Massal Audio Drive (JSON • ${vm.getTotalConfiguredAudios()} tersedia)",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = p.accentText

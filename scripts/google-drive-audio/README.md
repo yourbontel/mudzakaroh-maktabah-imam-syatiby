@@ -1,6 +1,9 @@
 # Panduan Ringkasan Audio Bahasa Arab per Sub-bab (Google Drive)
 
-Panduan ini disusun untuk akun Google Drive **`mazharhajid@gmail.com`** agar setiap sub-bab di **Mudzakaroh Maktabah Imam Syatiby** memiliki ringkasan materi audio berbahasa Arab tanpa perlu rebuild APK atau mengemas ulang file `.zip` kitab.
+> **Folder Resmi Aktif (`203/203 sub-bab` sudah terhubung otomatis sejak v2.1.12):**
+> https://drive.google.com/drive/folders/15FPFDm5wB0s1NcZh5GDMOJGZpeJ0f3nh (`Audio_Ringkasan_Subbab`)
+>
+> Seluruh **203 audio** (9 paket `.zip` untuk *Ushul al-Fiqh* dan *Taqrib Dar' Ta'arudh*) sudah terdaftar di `public/data/audio_manifest.json`, aset Android, dan backend PHP (`action=stream_pack_audio` & `action=audio_pack`). Panduan di bawah tetap berguna bila Super Admin ingin mengganti audio sub-bab tertentu (override) atau menambahkan audio kitab baru.
 
 ---
 

@@ -1,6 +1,6 @@
 import type { AudioPlaybackStatus, SubtopicAudioEntry } from '../types/library';
-import { audioCache, formatAudioTime } from './audioCache';
-import { getAudioStreamUrl } from './syncService';
+import { audioCache, downloadAndUnpackAudioPack, formatAudioTime } from './audioCache';
+import { getAudioPackZipUrl, getAudioStreamUrl, getPackAudioStreamUrl } from './syncService';
 
 export const AUDIO_SPEED_STEPS = [0.75, 1, 1.25, 1.5] as const;
 
@@ -34,6 +34,7 @@ class WebAudioPlayerController {
   private objectUrl: string | null = null;
   private cacheAbort: AbortController | null = null;
   private loadSeq = 0;
+  private suppressAudioError = false;
 
   private snapshot: AudioPlayerSnapshot = {
     track: null,
@@ -103,7 +104,7 @@ class WebAudioPlayerController {
     });
 
     this.audio.addEventListener('error', () => {
-      if (!this.snapshot.track) return;
+      if (!this.snapshot.track || this.suppressAudioError) return;
       this.snapshot.status = 'error';
       this.snapshot.errorMessage = navigator.onLine
         ? 'Gagal memutar audio dari Google Drive. Pastikan izin file di Drive diset "Siapa saja yang memiliki link — Pelihat".'
@@ -133,6 +134,26 @@ class WebAudioPlayerController {
     }
   }
 
+  private async playBlob(blob: Blob, seq: number): Promise<void> {
+    this.revokeObjectUrl();
+    this.objectUrl = URL.createObjectURL(blob);
+    this.snapshot.isOfflineSource = true;
+    this.suppressAudioError = false;
+    this.audio.src = this.objectUrl;
+    this.audio.playbackRate = this.snapshot.playbackRate;
+    try {
+      await this.audio.play();
+      if (seq !== this.loadSeq) return;
+      this.snapshot.status = 'playing';
+      this.snapshot.errorMessage = '';
+      this.emitStateChange();
+    } catch {
+      if (seq !== this.loadSeq) return;
+      this.snapshot.status = 'paused';
+      this.emitStateChange();
+    }
+  }
+
   async playOrToggleTrack(track: ActiveAudioTrack): Promise<void> {
     const sameTrack =
       this.snapshot.track &&
@@ -147,6 +168,7 @@ class WebAudioPlayerController {
     const seq = ++this.loadSeq;
     this.cacheAbort?.abort();
     this.cacheAbort = null;
+    this.suppressAudioError = false;
     this.audio.pause();
     this.revokeObjectUrl();
 
@@ -162,25 +184,12 @@ class WebAudioPlayerController {
     };
     this.emitStateChange();
 
-    const fileId = track.entry.driveFileId;
-    const cached = await audioCache.get(fileId);
+    const cacheKey = track.entry.driveFileId;
+    const cached = await audioCache.get(cacheKey);
     if (seq !== this.loadSeq) return;
 
     if (cached && cached.blob && cached.blob.size > 0) {
-      this.objectUrl = URL.createObjectURL(cached.blob);
-      this.snapshot.isOfflineSource = true;
-      this.audio.src = this.objectUrl;
-      this.audio.playbackRate = this.snapshot.playbackRate;
-      try {
-        await this.audio.play();
-        if (seq !== this.loadSeq) return;
-        this.snapshot.status = 'playing';
-        this.emitStateChange();
-      } catch {
-        if (seq !== this.loadSeq) return;
-        this.snapshot.status = 'paused';
-        this.emitStateChange();
-      }
+      await this.playBlob(cached.blob, seq);
       return;
     }
 
@@ -191,24 +200,62 @@ class WebAudioPlayerController {
       return;
     }
 
-    const streamUrl = getAudioStreamUrl(fileId);
+    const packId = track.entry.packDriveFileId || '';
+    const streamUrl = packId
+      ? getPackAudioStreamUrl(
+          track.entry.bookId,
+          track.entry.unitNumber || track.unitNumber,
+          track.entry.subtopicIndex + 1
+        )
+      : getAudioStreamUrl(cacheKey);
+
+    this.suppressAudioError = Boolean(packId);
     this.audio.src = streamUrl;
     this.audio.playbackRate = this.snapshot.playbackRate;
-
-    // Cache audio in background so replays work 100% offline
-    this.startBackgroundCache(fileId, streamUrl, seq);
 
     try {
       await this.audio.play();
       if (seq !== this.loadSeq) return;
+      this.suppressAudioError = false;
       this.snapshot.status = 'playing';
       this.emitStateChange();
+      // Cache audio in background so replays work 100% offline
+      this.startBackgroundCache(cacheKey, streamUrl, seq);
+      return;
     } catch {
       if (seq !== this.loadSeq) return;
+      if (packId) {
+        // Fallback: unduh paket ZIP (~5 MB) via proxy API lalu ekstrak seluruh track unit tersebut ke IndexedDB
+        const controller = new AbortController();
+        this.cacheAbort = controller;
+        this.snapshot.status = 'loading';
+        this.snapshot.isCaching = true;
+        this.emitStateChange();
+        try {
+          const blob = await downloadAndUnpackAudioPack(
+            getAudioPackZipUrl(packId),
+            track.entry.bookId,
+            cacheKey,
+            controller.signal
+          );
+          if (seq !== this.loadSeq) return;
+          this.snapshot.isCaching = false;
+          this.onCacheUpdated?.();
+          if (blob && blob.size > 0) {
+            await this.playBlob(blob, seq);
+            return;
+          }
+        } catch {
+          if (seq !== this.loadSeq) return;
+          this.snapshot.isCaching = false;
+        }
+      }
+
+      this.suppressAudioError = false;
       if (this.snapshot.status !== 'error') {
         this.snapshot.status = 'error';
         this.snapshot.errorMessage =
-          'Gagal memutar audio dari Google Drive. Pastikan izin file di Drive diset "Siapa saja yang memiliki link — Pelihat".';
+          'Gagal memutar audio dari Google Drive. Periksa koneksi internet atau izin publik folder Google Drive.';
         this.emitStateChange();
       }
     }

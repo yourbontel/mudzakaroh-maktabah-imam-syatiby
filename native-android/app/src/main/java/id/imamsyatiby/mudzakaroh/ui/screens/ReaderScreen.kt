@@ -299,9 +299,7 @@ fun ReaderScreen(
                 ) {
                     unit.subtopics.forEachIndexed { idx, sub ->
                         val isActive = idx == activeSubIdx
-                        val hasAudio = state.accessConfig.subtopicAudios.containsKey(
-                            vm.subtopicAudioKey(state.currentBookId, unit.unitId, idx)
-                        )
+                        val hasAudio = vm.resolveSubtopicAudio(state.currentBookId, unit.unitId, idx, unit.unitNumber) != null
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = if (isActive) p.accentSoft else p.bgCard,
@@ -341,7 +339,7 @@ fun ReaderScreen(
         if (!matLocked && activeSubIdx in unit.subtopics.indices) {
             val activeSub = unit.subtopics[activeSubIdx]
             val audioKey = vm.subtopicAudioKey(state.currentBookId, unit.unitId, activeSubIdx)
-            val audioEntry = state.accessConfig.subtopicAudios[audioKey]
+            val audioEntry = vm.resolveSubtopicAudio(state.currentBookId, unit.unitId, activeSubIdx, unit.unitNumber)
             val audioState = state.audioPlayerState
             val isThisTrack = audioEntry != null &&
                 audioState.track?.audioKey == audioKey &&
@@ -433,8 +431,9 @@ fun ReaderScreen(
                                         color = p.goldSoft,
                                         border = BorderStroke(1.dp, p.gold.copy(alpha = 0.45f)),
                                         modifier = Modifier.clickable {
-                                            draftAudioDriveLink = audioEntry.driveUrl.ifBlank { audioEntry.driveFileId }
-                                            draftAudioTranscript = audioEntry.summaryTextAr
+                                            val customOverride = state.accessConfig.subtopicAudios[audioKey]
+                                            draftAudioDriveLink = customOverride?.let { it.driveUrl.ifBlank { it.driveFileId } }.orEmpty()
+                                            draftAudioTranscript = customOverride?.summaryTextAr.orEmpty()
                                             draftAudioError = ""
                                             editingAudioSubIdx = activeSubIdx
                                         }
@@ -471,9 +470,7 @@ fun ReaderScreen(
                                     pageSubtopicIndices.forEach { sIdx ->
                                         val sItem = unit.subtopics[sIdx]
                                         val selected = sIdx == activeSubIdx
-                                        val sHasAudio = state.accessConfig.subtopicAudios.containsKey(
-                                            vm.subtopicAudioKey(state.currentBookId, unit.unitId, sIdx)
-                                        )
+                                        val sHasAudio = vm.resolveSubtopicAudio(state.currentBookId, unit.unitId, sIdx, unit.unitNumber) != null
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color = if (selected) p.accentSoft else p.bgApp,
@@ -741,9 +738,7 @@ fun ReaderScreen(
                                     pageSubtopicIndices.forEach { sIdx ->
                                         val sItem = unit.subtopics[sIdx]
                                         val selected = sIdx == activeSubIdx
-                                        val sHasAudio = state.accessConfig.subtopicAudios.containsKey(
-                                            vm.subtopicAudioKey(state.currentBookId, unit.unitId, sIdx)
-                                        )
+                                        val sHasAudio = vm.resolveSubtopicAudio(state.currentBookId, unit.unitId, sIdx, unit.unitNumber) != null
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color = if (selected) p.accentSoft else p.bgApp,

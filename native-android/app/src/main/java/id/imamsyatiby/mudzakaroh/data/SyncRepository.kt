@@ -132,6 +132,12 @@ class SyncRepository {
         fun buildAudioStreamUrl(driveFileId: String): String =
             "$API_BASE_URL?action=stream_audio&id=${URLEncoder.encode(driveFileId, "UTF-8")}"
 
+        fun buildPackAudioStreamUrl(bookId: String, unitNumber: Int, subtopicNumber1Based: Int): String =
+            "$API_BASE_URL?action=stream_pack_audio&book=${URLEncoder.encode(bookId, "UTF-8")}&unit=$unitNumber&sub=$subtopicNumber1Based"
+
+        fun buildAudioPackZipUrl(packDriveFileId: String): String =
+            "$API_BASE_URL?action=audio_pack&id=${URLEncoder.encode(packDriveFileId, "UTF-8")}"
+
         fun subtopicAudiosToJson(audios: Map<String, SubtopicAudioEntry>): JSONObject {
             val out = JSONObject()
             for ((key, entry) in audios) {

@@ -61,6 +61,20 @@ export function getAudioStreamUrl(driveFileId: string): string {
   return `${base}${sep}action=stream_audio&id=${encodeURIComponent(driveFileId)}`;
 }
 
+export function getPackAudioStreamUrl(bookId: string, unitNumber: number, subtopicNumber1Based: number): string {
+  const base = getApiBaseUrl();
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}action=stream_pack_audio&book=${encodeURIComponent(bookId)}&unit=${encodeURIComponent(
+    String(unitNumber)
+  )}&sub=${encodeURIComponent(String(subtopicNumber1Based))}`;
+}
+
+export function getAudioPackZipUrl(packDriveFileId: string): string {
+  const base = getApiBaseUrl();
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}action=audio_pack&id=${encodeURIComponent(packDriveFileId)}`;
+}
+
 export class ApiHttpError extends Error {
   status: number;
   constructor(status: number, message: string) {

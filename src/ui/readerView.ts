@@ -6,6 +6,7 @@ import {
   isMaterialLocked,
   isQuizLocked,
   resolveActiveSubtopicInfo,
+  resolveSubtopicAudio,
   state,
   subtopicAudioKey
 } from '../state/store';
@@ -127,8 +128,7 @@ export function renderReader(): string {
     .map((sub, idx) => {
       const subPage = safeInt(sub.book_page, 1);
       const isActive = idx === activeSubIdx;
-      const aKey = subtopicAudioKey(state.currentBookId, u.unit_id, idx);
-      const hasAudio = Boolean(state.subtopicAudios[aKey]);
+      const hasAudio = Boolean(resolveSubtopicAudio(state.currentBookId, u.unit_id, idx, u.unit_number));
       return `
         <button data-action="jump-to-book-page" data-book-page="${subPage}" data-subtopic-idx="${idx}" class="shrink-0 px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
           isActive ? 'bg-emeraldSoft border-emeraldDeep text-emeraldDeep' : 'bg-paper border-hairline text-inkMuted'
@@ -147,7 +147,7 @@ export function renderReader(): string {
   if (!matLocked && activeSubIdx >= 0 && subtopics[activeSubIdx]) {
     const activeSub = subtopics[activeSubIdx];
     const activeKey = subtopicAudioKey(state.currentBookId, u.unit_id, activeSubIdx);
-    const activeAudio = state.subtopicAudios[activeKey];
+    const activeAudio = resolveSubtopicAudio(state.currentBookId, u.unit_id, activeSubIdx, u.unit_number);
     const snap = audioPlayer.getSnapshot();
     const isThisTrack = snap.track?.audioKey === activeKey;
     const isPlaying = isThisTrack && snap.status === 'playing';
@@ -168,7 +168,7 @@ export function renderReader(): string {
             ${pageSubtopicIndices
               .map((sIdx) => {
                 const sObj = subtopics[sIdx];
-                const sHasAudio = Boolean(state.subtopicAudios[subtopicAudioKey(state.currentBookId, u.unit_id, sIdx)]);
+                const sHasAudio = Boolean(resolveSubtopicAudio(state.currentBookId, u.unit_id, sIdx, u.unit_number));
                 const sel = sIdx === activeSubIdx;
                 return `
                   <button data-action="select-subtopic-idx" data-subtopic-idx="${sIdx}" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold flex items-center gap-1 ${

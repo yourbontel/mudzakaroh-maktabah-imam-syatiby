@@ -732,6 +732,309 @@ function streamDriveAudioFromUrl(string $targetUrl, string $rangeHeader, bool $i
     ];
 }
 
+function getOfficialAudioManifest(): array
+{
+    return [
+        'schema_version' => '1.0',
+        'updated_at' => '2026-12-06',
+        'language' => 'ar',
+        'format' => 'mp3_32kbps_mono_22khz',
+        'total_tracks' => 203,
+        'drive_folder_url' => 'https://drive.google.com/drive/folders/15FPFDm5wB0s1NcZh5GDMOJGZpeJ0f3nh',
+        'books' => [
+            'taqrib_dar_taarudh' => [
+                'total_tracks' => 35,
+                'packages' => [
+                    [
+                        'part' => 1,
+                        'units' => [1, 5],
+                        'track_count' => 20,
+                        'filename' => 'taqrib_audio_part1_u01_u05.zip',
+                        'size_bytes' => 5146539,
+                        'drive_file_id' => '194a9xJX8Q7UP2jjDb78wZEZIpp9nmbJy',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=194a9xJX8Q7UP2jjDb78wZEZIpp9nmbJy',
+                        'view_url' => 'https://drive.google.com/file/d/194a9xJX8Q7UP2jjDb78wZEZIpp9nmbJy/view?usp=drivesdk',
+                    ],
+                    [
+                        'part' => 2,
+                        'units' => [6, 11],
+                        'track_count' => 15,
+                        'filename' => 'taqrib_audio_part2_u06_u11.zip',
+                        'size_bytes' => 3795281,
+                        'drive_file_id' => '1JTqTsN01UTiaQY-4HYx_ySrjnDUPO8Mh',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1JTqTsN01UTiaQY-4HYx_ySrjnDUPO8Mh',
+                        'view_url' => 'https://drive.google.com/file/d/1JTqTsN01UTiaQY-4HYx_ySrjnDUPO8Mh/view?usp=drivesdk',
+                    ],
+                ],
+            ],
+            'ushul_fiqh_sulami' => [
+                'total_tracks' => 168,
+                'packages' => [
+                    [
+                        'part' => 1,
+                        'units' => [1, 5],
+                        'track_count' => 26,
+                        'filename' => 'ushul_audio_part1_u01_u05.zip',
+                        'size_bytes' => 6864147,
+                        'drive_file_id' => '13pdHbn2eOs__LQdkXb5X5HgLUVN4rCzF',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=13pdHbn2eOs__LQdkXb5X5HgLUVN4rCzF',
+                        'view_url' => 'https://drive.google.com/file/d/13pdHbn2eOs__LQdkXb5X5HgLUVN4rCzF/view?usp=drivesdk',
+                    ],
+                    [
+                        'part' => 2,
+                        'units' => [6, 10],
+                        'track_count' => 22,
+                        'filename' => 'ushul_audio_part2_u06_u10.zip',
+                        'size_bytes' => 6187649,
+                        'drive_file_id' => '1H2MbSfVI68XsbEucKLiLNxwvNPjfPtkB',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1H2MbSfVI68XsbEucKLiLNxwvNPjfPtkB',
+                        'view_url' => 'https://drive.google.com/file/d/1H2MbSfVI68XsbEucKLiLNxwvNPjfPtkB/view?usp=drivesdk',
+                    ],
+                    [
+                        'part' => 3,
+                        'units' => [11, 13],
+                        'track_count' => 23,
+                        'filename' => 'ushul_audio_part3_u11_u13.zip',
+                        'size_bytes' => 5996285,
+                        'drive_file_id' => '1t-kGT6zm1uoQdogT3_nGI4SJwowZ_y_D',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1t-kGT6zm1uoQdogT3_nGI4SJwowZ_y_D',
+                        'view_url' => 'https://drive.google.com/file/d/1t-kGT6zm1uoQdogT3_nGI4SJwowZ_y_D/view?usp=drivesdk',
+                    ],
+                    [
+                        'part' => 4,
+                        'units' => [14, 17],
+                        'track_count' => 20,
+                        'filename' => 'ushul_audio_part4_u14_u17.zip',
+                        'size_bytes' => 5263947,
+                        'drive_file_id' => '1ooYIrt3oq7TtpWiK_Y1lvMGzBCmj8owt',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1ooYIrt3oq7TtpWiK_Y1lvMGzBCmj8owt',
+                        'view_url' => 'https://drive.google.com/file/d/1ooYIrt3oq7TtpWiK_Y1lvMGzBCmj8owt/view?usp=drivesdk',
+                    ],
+                    [
+                        'part' => 5,
+                        'units' => [18, 20],
+                        'track_count' => 27,
+                        'filename' => 'ushul_audio_part5_u18_u20.zip',
+                        'size_bytes' => 6900359,
+                        'drive_file_id' => '158OHt4WGBoan_5SY9fKXS2y-Hdra8BdL',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=158OHt4WGBoan_5SY9fKXS2y-Hdra8BdL',
+                        'view_url' => 'https://drive.google.com/file/d/158OHt4WGBoan_5SY9fKXS2y-Hdra8BdL/view?usp=drivesdk',
+                    ],
+                    [
+                        'part' => 6,
+                        'units' => [21, 25],
+                        'track_count' => 22,
+                        'filename' => 'ushul_audio_part6_u21_u25.zip',
+                        'size_bytes' => 5876165,
+                        'drive_file_id' => '1WeLg068J_tIjSN-rKZCG2ObnnJYjgL8I',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1WeLg068J_tIjSN-rKZCG2ObnnJYjgL8I',
+                        'view_url' => 'https://drive.google.com/file/d/1WeLg068J_tIjSN-rKZCG2ObnnJYjgL8I/view?usp=drivesdk',
+                    ],
+                    [
+                        'part' => 7,
+                        'units' => [26, 31],
+                        'track_count' => 28,
+                        'filename' => 'ushul_audio_part7_u26_u31.zip',
+                        'size_bytes' => 7381487,
+                        'drive_file_id' => '1gBcW3EozYClhRV7zPRot6AIW8dhlJMT7',
+                        'download_url' => 'https://drive.google.com/uc?export=download&id=1gBcW3EozYClhRV7zPRot6AIW8dhlJMT7',
+                        'view_url' => 'https://drive.google.com/file/d/1gBcW3EozYClhRV7zPRot6AIW8dhlJMT7/view?usp=drivesdk',
+                    ],
+                ],
+            ],
+        ],
+    ];
+}
+
+function getOfficialAudioPackAllowlist(): array
+{
+    $manifest = getOfficialAudioManifest();
+    $map = [];
+    foreach ($manifest['books'] as $bookId => $bookCfg) {
+        foreach ($bookCfg['packages'] as $pkg) {
+            $map[$pkg['drive_file_id']] = [
+                'book_id' => $bookId,
+                'filename' => $pkg['filename'],
+                'units' => $pkg['units'],
+                'drive_file_id' => $pkg['drive_file_id'],
+            ];
+        }
+    }
+    return $map;
+}
+
+function ensureCachedAudioPack(string $fileId, string $fileName): array
+{
+    if (!function_exists('curl_init')) {
+        return ['ok' => false, 'status' => 500, 'error' => 'Ekstensi PHP cURL tidak tersedia di server.'];
+    }
+    $safeName = preg_replace('/[^a-zA-Z0-9._-]/', '_', $fileName);
+    $cacheDir = __DIR__ . '/storage/audio_packs';
+    if (!is_dir($cacheDir)) {
+        @mkdir($cacheDir, 0755, true);
+    }
+    $cachePath = $cacheDir . '/' . $fileId . '_' . $safeName;
+    if (is_file($cachePath) && filesize($cachePath) > 1024 && (time() - filemtime($cachePath)) < 604800) {
+        $sig = @file_get_contents($cachePath, false, null, 0, 4);
+        if ($sig === "PK\x03\x04") {
+            return ['ok' => true, 'path' => $cachePath];
+        }
+        @unlink($cachePath);
+    }
+
+    $candidates = [
+        'https://drive.usercontent.google.com/download?id=' . rawurlencode($fileId) . '&export=download&confirm=t',
+        'https://drive.google.com/uc?export=download&confirm=t&id=' . rawurlencode($fileId),
+    ];
+    $maxBytes = 25 * 1024 * 1024;
+    $lastError = 'Gagal mengunduh paket audio dari Google Drive.';
+
+    foreach ($candidates as $url) {
+        $tmpPath = $cachePath . '.' . bin2hex(random_bytes(6)) . '.tmp';
+        $fp = @fopen($tmpPath, 'wb');
+        if (!$fp) {
+            return ['ok' => false, 'status' => 500, 'error' => 'Folder storage/audio_packs tidak dapat ditulisi.'];
+        }
+        $bytesWritten = 0;
+        $aborted = '';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 6,
+            CURLOPT_CONNECTTIMEOUT => 15,
+            CURLOPT_TIMEOUT => 120,
+            CURLOPT_USERAGENT => 'MudzakarohAudioProxy/1.1',
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_RETURNTRANSFER => false,
+            CURLOPT_WRITEFUNCTION => function ($curl, string $chunk) use ($fp, &$bytesWritten, &$aborted, $maxBytes): int {
+                $len = strlen($chunk);
+                if ($bytesWritten === 0) {
+                    $eff = (string) curl_getinfo($curl, CURLINFO_EFFECTIVE_URL);
+                    if (!isAllowedDriveAudioUrl($eff)) {
+                        $aborted = 'Redirect host paket audio tidak diizinkan.';
+                        return 0;
+                    }
+                    if ($len >= 4 && substr($chunk, 0, 4) !== "PK\x03\x04") {
+                        $aborted = 'File Google Drive bukan arsip ZIP yang valid (kemungkinan HTML/izin publik belum aktif).';
+                        return 0;
+                    }
+                }
+                $bytesWritten += $len;
+                if ($bytesWritten > $maxBytes) {
+                    $aborted = 'Ukuran paket audio melebihi batas 25 MB.';
+                    return 0;
+                }
+                $written = fwrite($fp, $chunk);
+                return $written === false ? 0 : $written;
+            },
+        ]);
+        if (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
+        if (defined('CURLOPT_REDIR_PROTOCOLS') && defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+        }
+        $ok = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        $effectiveUrl = (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
+        curl_close($ch);
+        fclose($fp);
+
+        if ($ok && $aborted === '' && $httpCode >= 200 && $httpCode < 300 && isAllowedDriveAudioUrl($effectiveUrl) && is_file($tmpPath) && filesize($tmpPath) > 1024) {
+            $sig = @file_get_contents($tmpPath, false, null, 0, 4);
+            if ($sig === "PK\x03\x04") {
+                @rename($tmpPath, $cachePath);
+                if (is_file($cachePath)) {
+                    return ['ok' => true, 'path' => $cachePath];
+                }
+            }
+        }
+        @unlink($tmpPath);
+        $lastError = $aborted !== '' ? $aborted : ($curlErr !== '' ? $curlErr : 'HTTP ' . $httpCode);
+    }
+
+    return ['ok' => false, 'status' => 502, 'error' => $lastError];
+}
+
+function serveLocalAudioFileWithRange(string $filePath, string $contentType, string $rangeHeader, bool $isHead, int $maxAge = 604800, string $downloadName = ''): void
+{
+    $size = filesize($filePath);
+    if ($size === false || $size <= 0) {
+        respond(404, ['ok' => false, 'error' => 'File audio lokal kosong atau tidak ditemukan.']);
+    }
+
+    $start = 0;
+    $end = $size - 1;
+    $status = 200;
+
+    if ($rangeHeader !== '' && preg_match('/^bytes=(\d*)-(\d*)$/i', $rangeHeader, $m) === 1) {
+        $rStart = $m[1];
+        $rEnd = $m[2];
+        if ($rStart === '' && $rEnd !== '') {
+            $suffix = (int) $rEnd;
+            if ($suffix > 0) {
+                $start = max(0, $size - $suffix);
+                $end = $size - 1;
+                $status = 206;
+            }
+        } elseif ($rStart !== '') {
+            $start = (int) $rStart;
+            $end = ($rEnd !== '') ? min($size - 1, (int) $rEnd) : ($size - 1);
+            if ($start >= $size || $start > $end) {
+                http_response_code(416);
+                header('Content-Range: bytes */' . $size);
+                exit;
+            }
+            $status = 206;
+        }
+    }
+
+    $length = $end - $start + 1;
+    while (ob_get_level() > 0) {
+        @ob_end_clean();
+    }
+
+    http_response_code($status);
+    header('Content-Type: ' . $contentType);
+    header('Accept-Ranges: bytes');
+    header('Content-Length: ' . $length);
+    header('Cache-Control: public, max-age=' . $maxAge);
+    header('Pragma: public');
+    if ($downloadName !== '') {
+        header('Content-Disposition: inline; filename="' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $downloadName) . '"');
+    }
+    if ($status === 206) {
+        header('Content-Range: bytes ' . $start . '-' . $end . '/' . $size);
+    }
+
+    if ($isHead) {
+        exit;
+    }
+
+    $fp = fopen($filePath, 'rb');
+    if (!$fp) {
+        exit;
+    }
+    if ($start > 0) {
+        fseek($fp, $start);
+    }
+    $remaining = $length;
+    while ($remaining > 0 && !feof($fp)) {
+        $chunkSize = min(65536, $remaining);
+        $buf = fread($fp, $chunkSize);
+        if ($buf === false || $buf === '') {
+            break;
+        }
+        echo $buf;
+        flush();
+        $remaining -= strlen($buf);
+    }
+    fclose($fp);
+    exit;
+}
+
 function loadUserProgressRow(PDO $pdo, int $userId): array
 {
     $stmt = $pdo->prepare('SELECT * FROM mudzakaroh_progress WHERE user_id = ? LIMIT 1');
@@ -859,6 +1162,132 @@ switch ($action) {
             'error' => (string) ($lastErr['error'] ?? 'Gagal memutar file audio dari Google Drive.'),
         ]);
         break;
+    }
+
+    case 'audio_manifest': {
+        header('Cache-Control: public, max-age=3600');
+        respond(200, array_merge(['ok' => true], getOfficialAudioManifest()));
+        break;
+    }
+
+    case 'audio_pack': {
+        $rawId = trim((string) ($_GET['id'] ?? ''));
+        $allowlist = getOfficialAudioPackAllowlist();
+        if ($rawId === '' || !isset($allowlist[$rawId])) {
+            respond(400, ['ok' => false, 'error' => 'ID paket audio Google Drive tidak terdaftar.']);
+        }
+        $meta = $allowlist[$rawId];
+        $res = ensureCachedAudioPack($rawId, $meta['filename']);
+        if (empty($res['ok'])) {
+            respond((int) ($res['status'] ?? 502), [
+                'ok' => false,
+                'error' => (string) ($res['error'] ?? 'Gagal mengunduh paket audio dari Google Drive.'),
+            ]);
+        }
+        $rangeHeader = trim((string) ($_SERVER['HTTP_RANGE'] ?? ''));
+        $isHead = ($method === 'HEAD');
+        serveLocalAudioFileWithRange((string) $res['path'], 'application/zip', $rangeHeader, $isHead, 86400, $meta['filename']);
+        break;
+    }
+
+    case 'stream_pack_audio': {
+        $bookId = trim((string) ($_GET['book'] ?? ''));
+        $unitNum = (int) ($_GET['unit'] ?? 0);
+        $subNum = (int) ($_GET['sub'] ?? 0);
+
+        $manifest = getOfficialAudioManifest();
+        if (!isset($manifest['books'][$bookId]) || $unitNum < 1 || $unitNum > 99 || $subNum < 1 || $subNum > 99) {
+            respond(400, ['ok' => false, 'error' => 'Parameter audio sub-bab tidak valid.']);
+        }
+
+        $matchedPkg = null;
+        foreach ($manifest['books'][$bookId]['packages'] as $pkg) {
+            if ($unitNum >= (int) $pkg['units'][0] && $unitNum <= (int) $pkg['units'][1]) {
+                $matchedPkg = $pkg;
+                break;
+            }
+        }
+        if (!$matchedPkg) {
+            respond(404, ['ok' => false, 'error' => 'Paket audio untuk unit tersebut tidak ditemukan.']);
+        }
+
+        $uPad = str_pad((string) $unitNum, 2, '0', STR_PAD_LEFT);
+        $sPad = str_pad((string) $subNum, 2, '0', STR_PAD_LEFT);
+        $entryName = 'audio/' . $bookId . '/u' . $uPad . '_s' . $sPad . '.mp3';
+        $shortName = 'u' . $uPad . '_s' . $sPad . '.mp3';
+
+        $extractDir = __DIR__ . '/storage/audio_packs/extracted';
+        if (!is_dir($extractDir)) {
+            @mkdir($extractDir, 0755, true);
+        }
+        $extractedPath = $extractDir . '/' . $bookId . '_u' . $uPad . '_s' . $sPad . '.mp3';
+        $rangeHeader = trim((string) ($_SERVER['HTTP_RANGE'] ?? ''));
+        $isHead = ($method === 'HEAD');
+
+        if (is_file($extractedPath) && filesize($extractedPath) > 500 && (time() - filemtime($extractedPath)) < 604800) {
+            serveLocalAudioFileWithRange($extractedPath, 'audio/mpeg', $rangeHeader, $isHead, 604800, $shortName);
+        }
+
+        if (!class_exists('ZipArchive')) {
+            respond(501, [
+                'ok' => false,
+                'error' => 'zip_ext_missing',
+                'packId' => $matchedPkg['drive_file_id'],
+            ]);
+        }
+
+        $packRes = ensureCachedAudioPack($matchedPkg['drive_file_id'], $matchedPkg['filename']);
+        if (empty($packRes['ok'])) {
+            respond((int) ($packRes['status'] ?? 502), [
+                'ok' => false,
+                'error' => (string) ($packRes['error'] ?? 'Gagal mengunduh paket audio dari Google Drive.'),
+            ]);
+        }
+
+        $zip = new ZipArchive();
+        if ($zip->open((string) $packRes['path']) !== true) {
+            @unlink((string) $packRes['path']);
+            respond(502, ['ok' => false, 'error' => 'Arsip paket audio rusak, silakan coba lagi.']);
+        }
+
+        $data = $zip->getFromName($entryName);
+        if ($data === false) {
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $statName = (string) $zip->getNameIndex($i);
+                if (str_ends_with($statName, '/' . $shortName) || $statName === $shortName) {
+                    $data = $zip->getFromIndex($i);
+                    break;
+                }
+            }
+        }
+        $zip->close();
+
+        if ($data === false || strlen($data) < 500) {
+            respond(404, ['ok' => false, 'error' => 'Track audio sub-bab tidak ditemukan di dalam paket.']);
+        }
+
+        $tmpMp3 = $extractedPath . '.' . bin2hex(random_bytes(6)) . '.tmp';
+        if (@file_put_contents($tmpMp3, $data) !== false) {
+            @rename($tmpMp3, $extractedPath);
+        } else {
+            @unlink($tmpMp3);
+        }
+
+        if (is_file($extractedPath) && filesize($extractedPath) > 500) {
+            serveLocalAudioFileWithRange($extractedPath, 'audio/mpeg', $rangeHeader, $isHead, 604800, $shortName);
+        }
+
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        http_response_code(200);
+        header('Content-Type: audio/mpeg');
+        header('Content-Length: ' . strlen($data));
+        header('Cache-Control: public, max-age=604800');
+        if (!$isHead) {
+            echo $data;
+        }
+        exit;
     }
 
     case 'health':

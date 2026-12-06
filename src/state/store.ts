@@ -1,8 +1,13 @@
 import {
+  DEFAULT_AUDIO_MANIFEST,
   audioCache,
   buildDriveViewUrl,
   extractDriveFileId,
-  parseBulkAudioJson
+  findAudioPackForUnit,
+  loadAudioManifest,
+  packTrackCacheKey,
+  parseBulkAudioJson,
+  parseUnitNumberFromId
 } from '../services/audioCache';
 import { audioPlayer } from '../services/audioPlayer';
 import { bookStorage } from '../services/bookStorage';
@@ -21,6 +26,7 @@ import {
 import { toArabicDigits, truncateSnippet } from '../utils/formatters';
 import type {
   AdminManagedUser,
+  AudioManifest,
   BookData,
   BookKajianMarkers,
   BookMeta,
@@ -44,7 +50,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.11';
+export const APP_VERSION = '2.1.12';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 
 export const FLAG_REASONS = [
@@ -157,6 +163,7 @@ export interface AppState {
   selectedSubtopicIdx: number | null;
   expandedAudioTranscriptKey: string | null;
   cachedAudioIds: Set<string>;
+  audioManifest: AudioManifest;
   audioCacheCount: number;
   audioCacheBytes: number;
   audioEditorTarget: AudioEditorTarget | null;
@@ -264,6 +271,7 @@ export const state: AppState = {
   selectedSubtopicIdx: null,
   expandedAudioTranscriptKey: null,
   cachedAudioIds: new Set(),
+  audioManifest: DEFAULT_AUDIO_MANIFEST,
   audioCacheCount: 0,
   audioCacheBytes: 0,
   audioEditorTarget: null,
@@ -1153,12 +1161,14 @@ export async function initializeApp(): Promise<void> {
   });
 
   try {
-    const [catalog] = await Promise.all([
+    const [catalog, audioManifest] = await Promise.all([
       fetchLibraryCatalog(true),
+      loadAudioManifest(),
       hydrateDownloadedBooks(),
       refreshAudioCacheStats(false)
     ]);
     state.catalog = catalog;
+    state.audioManifest = audioManifest;
     if (catalog.books.length > 0 && !catalog.books.some((b) => b.book_id === state.currentBookId)) {
       state.currentBookId = catalog.books[0].book_id;
     }
@@ -1570,7 +1580,7 @@ export function resolveActiveSubtopicInfo(
 
   if (pageSubtopicIndices.length > 0) {
     const preferred = pageSubtopicIndices.find((idx) =>
-      Boolean(state.subtopicAudios[subtopicAudioKey(state.currentBookId, unit.unit_id, idx)])
+      Boolean(resolveSubtopicAudio(state.currentBookId, unit.unit_id, idx, unit.unit_number))
     );
     return { activeIdx: preferred ?? pageSubtopicIndices[0], pageSubtopicIndices };
   }
@@ -1586,12 +1596,53 @@ export function resolveActiveSubtopicInfo(
   return { activeIdx, pageSubtopicIndices };
 }
 
+export function resolveSubtopicAudio(
+  bookId: string,
+  unitId: string,
+  subtopicIndex: number,
+  unitNumberHint?: number
+): SubtopicAudioEntry | null {
+  if (subtopicIndex < 0) return null;
+  const key = subtopicAudioKey(bookId, unitId, subtopicIndex);
+  const custom = state.subtopicAudios[key];
+  if (custom && custom.driveFileId) {
+    return custom;
+  }
+
+  const unit = state.booksData[bookId]?.units[unitId];
+  const unitNum = unitNumberHint ?? unit?.unit_number ?? parseUnitNumberFromId(unitId, 0);
+  if (unitNum < 1) return null;
+  if (unit && subtopicIndex >= (unit.subtopics?.length || 0)) return null;
+
+  const pkg = findAudioPackForUnit(state.audioManifest, bookId, unitNum);
+  if (!pkg) return null;
+
+  const sub = unit?.subtopics?.[subtopicIndex];
+  return {
+    bookId,
+    unitId,
+    subtopicIndex,
+    driveFileId: packTrackCacheKey(bookId, unitNum, subtopicIndex),
+    driveUrl: pkg.view_url || buildDriveViewUrl(pkg.drive_file_id),
+    packDriveFileId: pkg.drive_file_id,
+    unitNumber: unitNum,
+    titleAr: sub?.title_ar || '',
+    titleId: sub?.title_id || `Sub-bab ${subtopicIndex + 1}`,
+    updatedAt: state.audioManifest.updated_at,
+    updatedBy: 'Paket Resmi'
+  };
+}
+
 export function getUnitAudioStats(bookId: string, unitId: string, subtopicCountHint?: number): {
   available: number;
   total: number;
 } {
   const unit = state.booksData[bookId]?.units[unitId];
   const total = unit?.subtopics?.length ?? subtopicCountHint ?? 0;
+  const unitNum = unit?.unit_number ?? parseUnitNumberFromId(unitId, 0);
+  if (total > 0 && unitNum >= 1 && findAudioPackForUnit(state.audioManifest, bookId, unitNum)) {
+    return { available: total, total };
+  }
   const prefix = `${bookId}::${unitId}::`;
   let available = 0;
   for (const key of Object.keys(state.subtopicAudios)) {
@@ -1601,7 +1652,19 @@ export function getUnitAudioStats(bookId: string, unitId: string, subtopicCountH
 }
 
 export function getTotalConfiguredAudios(): number {
-  return Object.keys(state.subtopicAudios).length;
+  let manifestTotal = 0;
+  const manifestBooks = state.audioManifest?.books || {};
+  for (const cfg of Object.values(manifestBooks)) {
+    manifestTotal += Number(cfg?.total_tracks || 0);
+  }
+  let extraCustom = 0;
+  for (const entry of Object.values(state.subtopicAudios)) {
+    const uNum = parseUnitNumberFromId(entry.unitId, 0);
+    if (!findAudioPackForUnit(state.audioManifest, entry.bookId, uNum)) {
+      extraCustom++;
+    }
+  }
+  return manifestTotal + extraCustom;
 }
 
 export async function refreshAudioCacheStats(shouldRender = true): Promise<void> {
@@ -1630,18 +1693,18 @@ export async function playOrToggleSubtopicAudio(
 ): Promise<void> {
   if (isMaterialLocked(bookId, unitId)) return;
   const key = subtopicAudioKey(bookId, unitId, subtopicIndex);
-  const entry = state.subtopicAudios[key];
+  const unit = state.booksData[bookId]?.units[unitId];
+  const entry = resolveSubtopicAudio(bookId, unitId, subtopicIndex, unit?.unit_number);
   if (!entry) return;
 
   const bookMeta = state.catalog?.books.find((b) => b.book_id === bookId);
-  const unit = state.booksData[bookId]?.units[unitId];
   const sub = unit?.subtopics?.[subtopicIndex];
 
   await audioPlayer.playOrToggleTrack({
     audioKey: key,
     entry,
     bookTitle: bookMeta?.title_id || bookId,
-    unitNumber: unit?.unit_number || 1,
+    unitNumber: unit?.unit_number || entry.unitNumber || 1,
     unitTitle: unit?.title_id || unitId,
     subtopicTitleAr: sub?.title_ar || entry.titleAr || '',
     subtopicTitleId: sub?.title_id || entry.titleId || `Sub-bab ${subtopicIndex + 1}`,

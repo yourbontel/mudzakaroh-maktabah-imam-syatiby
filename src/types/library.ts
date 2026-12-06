@@ -163,12 +163,40 @@ export interface SubtopicAudioEntry {
   subtopicIndex: number;
   driveFileId: string;
   driveUrl?: string;
+  packDriveFileId?: string;
+  unitNumber?: number;
   titleAr?: string;
   titleId?: string;
   durationSec?: number;
   summaryTextAr?: string;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+export interface AudioPackItem {
+  part: number;
+  units: [number, number];
+  track_count: number;
+  filename: string;
+  size_bytes: number;
+  drive_file_id: string;
+  download_url?: string;
+  view_url?: string;
+}
+
+export interface BookAudioPackConfig {
+  total_tracks: number;
+  packages: AudioPackItem[];
+}
+
+export interface AudioManifest {
+  schema_version: string;
+  updated_at: string;
+  language: string;
+  format: string;
+  total_tracks: number;
+  drive_folder_url: string;
+  books: Record<string, BookAudioPackConfig>;
 }
 
 export type AudioPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';

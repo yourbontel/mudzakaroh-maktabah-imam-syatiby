@@ -85,6 +85,7 @@ data class MainUiState(
     val bookmarks: Map<String, BookmarkItem> = emptyMap(),
     val flaggedQuestions: Map<String, FlaggedQuestionItem> = emptyMap(),
     val accessConfig: AccessConfig = AccessConfig(),
+    val audioManifest: AudioManifest = AudioManifest(),
     val audioPlayerState: AudioPlayerState = AudioPlayerState(),
     val cachedAudioIds: Set<String> = emptySet(),
     val audioCacheCount: Int = 0,
@@ -154,6 +155,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         installedMetaMap[bookId] = bookRepo.getInstalledBookMeta(bookId)
                     }
                 }
+                val manifest = withContext(Dispatchers.IO) { audioRepo.loadAudioManifest() }
                 val (cachedCount, cachedBytes) = withContext(Dispatchers.IO) { audioRepo.getCacheStats() }
                 val cachedIds = withContext(Dispatchers.IO) { audioRepo.listCachedFileIds() }
 
@@ -171,6 +173,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         booksData = loadedMap,
                         installedBookMeta = installedMetaMap,
                         currentBookId = defaultBook,
+                        audioManifest = manifest,
                         cachedAudioIds = cachedIds,
                         audioCacheCount = cachedCount,
                         audioCacheBytes = cachedBytes
@@ -2047,9 +2050,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (pageIndices.isNotEmpty()) {
             val st = _uiState.value
             val preferred = pageIndices.firstOrNull { idx ->
-                st.accessConfig.subtopicAudios.containsKey(
-                    subtopicAudioKey(st.currentBookId, unit.unitId, idx)
-                )
+                resolveSubtopicAudio(st.currentBookId, unit.unitId, idx, unit.unitNumber) != null
             }
             return (preferred ?: pageIndices.first()) to pageIndices
         }
@@ -2065,12 +2066,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return activeIdx to pageIndices
     }
 
+    fun resolveSubtopicAudio(
+        bookId: String,
+        unitId: String,
+        subtopicIndex: Int,
+        unitNumberHint: Int = 0
+    ): SubtopicAudioEntry? {
+        if (subtopicIndex < 0) return null
+        val st = _uiState.value
+        val key = subtopicAudioKey(bookId, unitId, subtopicIndex)
+        val custom = st.accessConfig.subtopicAudios[key]
+        if (custom != null && custom.driveFileId.isNotBlank()) {
+            return custom
+        }
+
+        val unit = st.booksData[bookId]?.units?.get(unitId)
+        val unitNum = when {
+            unitNumberHint >= 1 -> unitNumberHint
+            unit != null && unit.unitNumber >= 1 -> unit.unitNumber
+            else -> AudioRepository.parseUnitNumber(unitId, 0)
+        }
+        if (unitNum < 1) return null
+        if (unit != null && subtopicIndex >= unit.subtopics.size) return null
+
+        val pkg = AudioRepository.findPackForUnit(st.audioManifest, bookId, unitNum) ?: return null
+        val sub = unit?.subtopics?.getOrNull(subtopicIndex)
+        return SubtopicAudioEntry(
+            bookId = bookId,
+            unitId = unitId,
+            subtopicIndex = subtopicIndex,
+            driveFileId = AudioRepository.packTrackCacheKey(bookId, unitNum, subtopicIndex),
+            driveUrl = pkg.viewUrl.ifBlank { SyncRepository.buildDriveViewUrl(pkg.driveFileId) },
+            packDriveFileId = pkg.driveFileId,
+            unitNumber = unitNum,
+            titleAr = sub?.titleAr.orEmpty(),
+            titleId = sub?.titleId ?: "Sub-bab ${subtopicIndex + 1}",
+            updatedAt = st.audioManifest.updatedAt,
+            updatedBy = "Paket Resmi"
+        )
+    }
+
     fun getUnitAudioStats(bookId: String, unitId: String, subtopicCountHint: Int = 0): Pair<Int, Int> {
         val st = _uiState.value
-        val total = st.booksData[bookId]?.units?.get(unitId)?.subtopics?.size ?: subtopicCountHint
+        val unit = st.booksData[bookId]?.units?.get(unitId)
+        val total = unit?.subtopics?.size ?: subtopicCountHint
+        val unitNum = unit?.unitNumber ?: AudioRepository.parseUnitNumber(unitId, 0)
+        if (total > 0 && unitNum >= 1 && AudioRepository.findPackForUnit(st.audioManifest, bookId, unitNum) != null) {
+            return total to total
+        }
         val prefix = "$bookId::$unitId::"
         val available = st.accessConfig.subtopicAudios.keys.count { it.startsWith(prefix) }
         return available to total
+    }
+
+    fun getTotalConfiguredAudios(): Int {
+        val st = _uiState.value
+        val manifestTotal = st.audioManifest.books.values.sumOf { it.totalTracks }
+        val extraCustom = st.accessConfig.subtopicAudios.values.count { entry ->
+            val uNum = AudioRepository.parseUnitNumber(entry.unitId, 0)
+            AudioRepository.findPackForUnit(st.audioManifest, entry.bookId, uNum) == null
+        }
+        return manifestTotal + extraCustom
     }
 
     fun refreshAudioCacheStats() {
@@ -2102,7 +2158,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (isMaterialLocked(bookId, unitId)) return
         val st = _uiState.value
         val key = subtopicAudioKey(bookId, unitId, subtopicIndex)
-        val entry = st.accessConfig.subtopicAudios[key] ?: return
+        val unit = st.booksData[bookId]?.units?.get(unitId)
+        val entry = resolveSubtopicAudio(bookId, unitId, subtopicIndex, unit?.unitNumber ?: 0) ?: return
 
         val curAudio = st.audioPlayerState
         val isSameTrack = curAudio.track?.audioKey == key && curAudio.track.entry.driveFileId == entry.driveFileId
@@ -2112,13 +2169,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val bookMeta = st.catalog?.books?.find { it.bookId == bookId }
-        val unit = st.booksData[bookId]?.units?.get(unitId)
         val sub = unit?.subtopics?.getOrNull(subtopicIndex)
+        val resolvedUnitNum = unit?.unitNumber ?: entry.unitNumber.takeIf { it >= 1 } ?: AudioRepository.parseUnitNumber(unitId, 1)
         val track = ActiveAudioTrack(
             audioKey = key,
             entry = entry,
             bookTitle = bookMeta?.titleId ?: bookId,
-            unitNumber = unit?.unitNumber ?: 1,
+            unitNumber = resolvedUnitNum,
             unitTitle = unit?.titleId ?: unitId,
             subtopicTitleAr = sub?.titleAr ?: entry.titleAr,
             subtopicTitleId = sub?.titleId ?: entry.titleId.ifBlank { "Sub-bab ${subtopicIndex + 1}" },
@@ -2145,7 +2202,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         audioLoadJob = viewModelScope.launch {
             try {
-                val (file, _) = audioRepo.getOrDownloadAudioFile(entry.driveFileId)
+                val (file, _) = if (entry.packDriveFileId.isNotBlank()) {
+                    audioRepo.getOrDownloadPackAudioFile(
+                        cacheKey = entry.driveFileId,
+                        bookId = entry.bookId,
+                        unitNumber = resolvedUnitNum,
+                        subtopicIndex = entry.subtopicIndex,
+                        packDriveFileId = entry.packDriveFileId
+                    )
+                } else {
+                    audioRepo.getOrDownloadAudioFile(entry.driveFileId)
+                }
                 refreshAudioCacheStats()
                 val mp = MediaPlayer().apply {
                     setAudioAttributes(

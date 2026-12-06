@@ -223,12 +223,37 @@ data class SubtopicAudioEntry(
     val subtopicIndex: Int,
     val driveFileId: String,
     val driveUrl: String = "",
+    val packDriveFileId: String = "",
+    val unitNumber: Int = 0,
     val titleAr: String = "",
     val titleId: String = "",
     val durationSec: Int = 0,
     val summaryTextAr: String = "",
     val updatedAt: String = "",
     val updatedBy: String = ""
+)
+
+data class AudioPackItem(
+    val part: Int,
+    val unitStart: Int,
+    val unitEnd: Int,
+    val trackCount: Int,
+    val filename: String,
+    val sizeBytes: Long,
+    val driveFileId: String,
+    val viewUrl: String = ""
+)
+
+data class BookAudioPackConfig(
+    val totalTracks: Int,
+    val packages: List<AudioPackItem>
+)
+
+data class AudioManifest(
+    val updatedAt: String = "",
+    val totalTracks: Int = 0,
+    val driveFolderUrl: String = "",
+    val books: Map<String, BookAudioPackConfig> = emptyMap()
 )
 
 enum class AudioPlaybackStatus {

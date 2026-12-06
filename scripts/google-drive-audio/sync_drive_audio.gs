@@ -14,7 +14,7 @@
 
 const CONFIG = {
   // Ambil ID folder dari URL Google Drive: https://drive.google.com/drive/folders/<FOLDER_ID_INI>
-  ROOT_FOLDER_ID: 'TEMPEL_FOLDER_ID_GOOGLE_DRIVE_DI_SINI',
+  ROOT_FOLDER_ID: '15FPFDm5wB0s1NcZh5GDMOJGZpeJ0f3nh',
 
   // Jika true, setiap file audio yang cocok otomatis diatur "Anyone with the link — Viewer"
   // agar bisa langsung diputar & di-cache offline oleh aplikasi Web maupun Android.
