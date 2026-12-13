@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.imamsyatiby.mudzakaroh.model.KajianMarkerKind
+import id.imamsyatiby.mudzakaroh.model.UnitSummary
 import id.imamsyatiby.mudzakaroh.ui.components.EditorialCard
 import id.imamsyatiby.mudzakaroh.ui.theme.ArabicFonts
 import id.imamsyatiby.mudzakaroh.ui.theme.LocalEditorialPalette
@@ -64,11 +66,197 @@ fun TocScreen(
         }
         if (filteredUnits.isEmpty()) null else mod to filteredUnits
     }
+    val isWideTablet = LocalConfiguration.current.screenWidthDp >= 700
 
-    LazyColumn(
+    @Composable
+    fun renderUnitCardContent(u: UnitSummary) {
+        val done = state.completedUnits.contains(vm.uKey(state.currentBookId, u.unitId))
+        val (qTotal, qAns, qCor) = vm.getUnitQuizStats(state.currentBookId, u.unitId)
+        val (audioAvail, audioTotal) = vm.getUnitAudioStats(state.currentBookId, u.unitId, u.subtopics.size)
+        val matLocked = vm.isMaterialLocked(state.currentBookId, u.unitId)
+        val quizLocked = vm.isQuizLocked(state.currentBookId, u.unitId)
+        val key = vm.uKey(state.currentBookId, u.unitId)
+        val adminMatLock = state.accessConfig.lockedMaterials.contains(key)
+        val adminQuizLock = state.accessConfig.lockedQuizzes.contains(key)
+        val hasPlanned = bookKajian?.planned?.unitId == u.unitId
+        val hasCompleted = bookKajian?.completed?.unitId == u.unitId
+
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (done) p.accent else p.bgApp)
+                            .border(1.dp, if (done) p.accent else p.border, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (done) "✓" else u.unitNumber.toString(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (done) Color.White else p.textMuted
+                        )
+                    }
+                    Text("hlm. ${u.bookPageStart}–${u.bookPageEnd} • ${u.pageCount} hlm", fontSize = 11.sp, color = p.textLight)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (audioAvail > 0 && !matLocked) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(p.accentSoft)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Headphones,
+                                contentDescription = "Ringkasan Audio",
+                                tint = p.accentText,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            Text(
+                                "$audioAvail/${audioTotal.coerceAtLeast(audioAvail)}",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.accentText
+                            )
+                        }
+                    }
+                    if (hasPlanned) {
+                        val plKal = bookKajian?.planned?.sentenceIndex?.takeIf { it >= 1 }?.let { " • kal. $it" }.orEmpty()
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(p.accentSoft)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("Kajian hlm. ${bookKajian?.planned?.bookPage}$plKal", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                        }
+                    }
+                    if (hasCompleted) {
+                        val cKal = bookKajian?.completed?.sentenceIndex?.takeIf { it >= 1 }?.let { " • kal. $it" }.orEmpty()
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(p.goldSoft)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("Selesai hlm. ${bookKajian?.completed?.bookPage}$cKal", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                        }
+                    }
+                    if (qAns > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(p.goldSoft)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Kuis $qCor/$qTotal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Text(
+                    text = u.titleAr,
+                    fontFamily = ArabicFonts.Naskh,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = p.textMain,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text(u.titleId, fontSize = 12.sp, color = p.textMuted)
+
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { vm.openUnitReader(u.unitId, 0) },
+                    enabled = !matLocked,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (matLocked) p.bgSubtle else p.accent),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) {
+                    Icon(
+                        if (matLocked) Icons.Rounded.Lock else Icons.Rounded.MenuBook,
+                        contentDescription = null,
+                        tint = if (matLocked) p.textLight else Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (matLocked) "Materi Terkunci" else "Baca Materi", fontSize = 12.sp, color = if (matLocked) p.textLight else Color.White)
+                }
+
+                OutlinedButton(
+                    onClick = { vm.openUnitQuiz(u.unitId) },
+                    enabled = !quizLocked,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = p.bgApp),
+                    border = BorderStroke(1.dp, p.border),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Icon(
+                        if (quizLocked) Icons.Rounded.Lock else Icons.AutoMirrored.Rounded.HelpOutline,
+                        contentDescription = null,
+                        tint = if (quizLocked) p.textLight else p.gold,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        if (quizLocked) "Soal Terkunci" else "Latihan (${u.exerciseCount})",
+                        fontSize = 12.sp,
+                        color = if (quizLocked) p.textLight else p.textMain
+                    )
+                }
+            }
+
+            if (isAdmin) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { vm.toggleMaterialLock(state.currentBookId, u.unitId) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (adminMatLock) p.errorBg else p.bgApp),
+                        border = BorderStroke(1.dp, if (adminMatLock) p.errorText.copy(alpha = 0.4f) else p.border),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f).height(38.dp)
+                    ) {
+                        Text(if (adminMatLock) "Materi Dikunci" else "Kunci Materi", fontSize = 11.sp, color = if (adminMatLock) p.errorText else p.textMuted)
+                    }
+                    OutlinedButton(
+                        onClick = { vm.toggleQuizLock(state.currentBookId, u.unitId) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (adminQuizLock) p.errorBg else p.bgApp),
+                        border = BorderStroke(1.dp, if (adminQuizLock) p.errorText.copy(alpha = 0.4f) else p.border),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f).height(38.dp)
+                    ) {
+                        Text(if (adminQuizLock) "Soal Dikunci" else "Kunci Soal", fontSize = 11.sp, color = if (adminQuizLock) p.errorText else p.textMuted)
+                    }
+                }
+            }
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bgApp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    LazyColumn(
+        modifier = Modifier
+            .widthIn(max = 1040.dp)
+            .fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -113,7 +301,7 @@ fun TocScreen(
                                 modifier = Modifier.clickable { vm.copyKajianSummary(state.currentBookId) }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -127,7 +315,7 @@ fun TocScreen(
                                 modifier = Modifier.clickable { vm.shareKajianToWhatsApp(state.currentBookId) }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -180,8 +368,8 @@ fun TocScreen(
                             Spacer(Modifier.width(8.dp))
                             OutlinedButton(
                                 onClick = { vm.openKajianMarkerPage(state.currentBookId, KajianMarkerKind.COMPLETED) },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(30.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(38.dp)
                             ) {
                                 Text("Buka", fontSize = 11.sp, color = p.textMain)
                             }
@@ -230,8 +418,8 @@ fun TocScreen(
                             Button(
                                 onClick = { vm.openKajianMarkerPage(state.currentBookId, KajianMarkerKind.PLANNED) },
                                 colors = ButtonDefaults.buttonColors(containerColor = p.accent),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(30.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(38.dp)
                             ) {
                                 Text("Buka", fontSize = 11.sp, color = Color.White)
                             }
@@ -329,7 +517,7 @@ fun TocScreen(
                                     modifier = Modifier.clickable { vm.toggleModuleLock(state.currentBookId, mod.moduleId) }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -341,182 +529,38 @@ fun TocScreen(
                         }
 
                         if (isOpen) {
-                            filteredUnits.forEach { u ->
-                                val done = state.completedUnits.contains(vm.uKey(state.currentBookId, u.unitId))
-                                val (qTotal, qAns, qCor) = vm.getUnitQuizStats(state.currentBookId, u.unitId)
-                                val (audioAvail, audioTotal) = vm.getUnitAudioStats(state.currentBookId, u.unitId, u.subtopics.size)
-                                val matLocked = vm.isMaterialLocked(state.currentBookId, u.unitId)
-                                val quizLocked = vm.isQuizLocked(state.currentBookId, u.unitId)
-                                val key = vm.uKey(state.currentBookId, u.unitId)
-                                val adminMatLock = state.accessConfig.lockedMaterials.contains(key)
-                                val adminQuizLock = state.accessConfig.lockedQuizzes.contains(key)
-                                val hasPlanned = bookKajian?.planned?.unitId == u.unitId
-                                val hasCompleted = bookKajian?.completed?.unitId == u.unitId
-
+                            if (isWideTablet) {
                                 HorizontalDivider(color = p.border)
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(24.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (done) p.accent else p.bgApp)
-                                                    .border(1.dp, if (done) p.accent else p.border, CircleShape),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = if (done) "✓" else u.unitNumber.toString(),
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (done) Color.White else p.textMuted
-                                                )
-                                            }
-                                            Text("hlm. ${u.bookPageStart}–${u.bookPageEnd} • ${u.pageCount} hlm", fontSize = 11.sp, color = p.textLight)
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            if (audioAvail > 0 && !matLocked) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(p.accentSoft)
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                                ) {
-                                                    Icon(
-                                                        Icons.Rounded.Headphones,
-                                                        contentDescription = "Ringkasan Audio",
-                                                        tint = p.accentText,
-                                                        modifier = Modifier.size(10.dp)
-                                                    )
-                                                    Text(
-                                                        "$audioAvail/${audioTotal.coerceAtLeast(audioAvail)}",
-                                                        fontSize = 9.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = p.accentText
-                                                    )
-                                                }
-                                            }
-                                            if (hasPlanned) {
-                                                val plKal = bookKajian?.planned?.sentenceIndex?.takeIf { it >= 1 }?.let { " • kal. $it" }.orEmpty()
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(p.accentSoft)
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text("Kajian hlm. ${bookKajian?.planned?.bookPage}$plKal", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.accentText)
-                                                }
-                                            }
-                                            if (hasCompleted) {
-                                                val cKal = bookKajian?.completed?.sentenceIndex?.takeIf { it >= 1 }?.let { " • kal. $it" }.orEmpty()
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(p.goldSoft)
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text("Selesai hlm. ${bookKajian?.completed?.bookPage}$cKal", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.gold)
-                                                }
-                                            }
-                                            if (qAns > 0) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(999.dp))
-                                                        .background(p.goldSoft)
-                                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text("Kuis $qCor/$qTotal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(Modifier.height(6.dp))
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text(
-                                            text = u.titleAr,
-                                            fontFamily = ArabicFonts.Naskh,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = p.textMain,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                    Text(u.titleId, fontSize = 12.sp, color = p.textMuted)
-
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            onClick = { vm.openUnitReader(u.unitId, 0) },
-                                            enabled = !matLocked,
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = if (matLocked) p.bgSubtle else p.accent),
-                                            modifier = Modifier.weight(1f).height(38.dp)
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    filteredUnits.chunked(2).forEach { rowUnits ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.Top
                                         ) {
-                                            Icon(
-                                                if (matLocked) Icons.Rounded.Lock else Icons.Rounded.MenuBook,
-                                                contentDescription = null,
-                                                tint = if (matLocked) p.textLight else Color.White,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(if (matLocked) "Materi Terkunci" else "Baca Materi", fontSize = 12.sp, color = if (matLocked) p.textLight else Color.White)
-                                        }
-
-                                        OutlinedButton(
-                                            onClick = { vm.openUnitQuiz(u.unitId) },
-                                            enabled = !quizLocked,
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.outlinedButtonColors(containerColor = p.bgApp),
-                                            border = BorderStroke(1.dp, p.border),
-                                            modifier = Modifier.height(38.dp)
-                                        ) {
-                                            Icon(
-                                                if (quizLocked) Icons.Rounded.Lock else Icons.AutoMirrored.Rounded.HelpOutline,
-                                                contentDescription = null,
-                                                tint = if (quizLocked) p.textLight else p.gold,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                            Spacer(Modifier.width(5.dp))
-                                            Text(
-                                                if (quizLocked) "Soal Terkunci" else "Latihan (${u.exerciseCount})",
-                                                fontSize = 12.sp,
-                                                color = if (quizLocked) p.textLight else p.textMain
-                                            )
-                                        }
-                                    }
-
-                                    if (isAdmin) {
-                                        Spacer(Modifier.height(8.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(
-                                                onClick = { vm.toggleMaterialLock(state.currentBookId, u.unitId) },
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = ButtonDefaults.outlinedButtonColors(containerColor = if (adminMatLock) p.errorBg else p.bgApp),
-                                                border = BorderStroke(1.dp, if (adminMatLock) p.errorText.copy(alpha = 0.4f) else p.border),
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                                modifier = Modifier.weight(1f).height(32.dp)
-                                            ) {
-                                                Text(if (adminMatLock) "Materi Dikunci" else "Kunci Materi", fontSize = 11.sp, color = if (adminMatLock) p.errorText else p.textMuted)
+                                            rowUnits.forEach { u ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = p.bgApp.copy(alpha = 0.45f),
+                                                    border = BorderStroke(1.dp, p.border),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    renderUnitCardContent(u)
+                                                }
                                             }
-                                            OutlinedButton(
-                                                onClick = { vm.toggleQuizLock(state.currentBookId, u.unitId) },
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = ButtonDefaults.outlinedButtonColors(containerColor = if (adminQuizLock) p.errorBg else p.bgApp),
-                                                border = BorderStroke(1.dp, if (adminQuizLock) p.errorText.copy(alpha = 0.4f) else p.border),
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                                modifier = Modifier.weight(1f).height(32.dp)
-                                            ) {
-                                                Text(if (adminQuizLock) "Soal Dikunci" else "Kunci Soal", fontSize = 11.sp, color = if (adminQuizLock) p.errorText else p.textMuted)
+                                            if (rowUnits.size == 1) {
+                                                Spacer(modifier = Modifier.weight(1f))
                                             }
                                         }
                                     }
+                                }
+                            } else {
+                                filteredUnits.forEach { u ->
+                                    HorizontalDivider(color = p.border)
+                                    renderUnitCardContent(u)
                                 }
                             }
                         }
@@ -524,5 +568,6 @@ fun TocScreen(
                 }
             }
         }
+    }
     }
 }

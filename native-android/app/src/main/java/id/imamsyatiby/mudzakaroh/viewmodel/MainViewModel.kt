@@ -6,8 +6,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -132,6 +135,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var mediaPlayer: MediaPlayer? = null
     private var audioLoadJob: Job? = null
     private var audioProgressJob: Job? = null
+    private val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                val mp = mediaPlayer
+                if (mp != null && runCatching { mp.isPlaying }.getOrDefault(false)) {
+                    runCatching { mp.pause() }
+                    audioProgressJob?.cancel()
+                    _uiState.update {
+                        it.copy(audioPlayerState = it.audioPlayerState.copy(status = AudioPlaybackStatus.PAUSED))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestPlaybackAudioFocus(): Boolean {
+        val am = audioManager ?: return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val attrs = AudioAttributes.Builder()
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .build()
+            val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attrs)
+                .setOnAudioFocusChangeListener(audioFocusChangeListener)
+                .build()
+                .also { audioFocusRequest = it }
+            am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                audioFocusChangeListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+    }
+
+    private fun abandonPlaybackAudioFocus() {
+        val am = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { am.abandonAudioFocus(audioFocusChangeListener) }
+        }
+    }
 
     init {
         initialize()
@@ -2262,6 +2315,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val durMs = mp.duration.toLong().coerceAtLeast(0L)
                 mp.setOnCompletionListener {
                     audioProgressJob?.cancel()
+                    abandonPlaybackAudioFocus()
                     runCatching { mp.seekTo(0) }
                     _uiState.update { cur ->
                         cur.copy(
@@ -2284,6 +2338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     true
                 }
+                requestPlaybackAudioFocus()
                 runCatching { mp.playbackParams = mp.playbackParams.setSpeed(speed) }
                 mp.start()
                 _uiState.update { cur ->
@@ -2326,10 +2381,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (mp.isPlaying) {
                 mp.pause()
                 audioProgressJob?.cancel()
+                abandonPlaybackAudioFocus()
                 _uiState.update {
                     it.copy(audioPlayerState = it.audioPlayerState.copy(status = AudioPlaybackStatus.PAUSED))
                 }
             } else {
+                requestPlaybackAudioFocus()
                 runCatching { mp.playbackParams = mp.playbackParams.setSpeed(cur.playbackSpeed) }
                 mp.start()
                 _uiState.update {
@@ -2533,6 +2590,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun releaseMediaPlayer() {
         audioProgressJob?.cancel()
         audioProgressJob = null
+        abandonPlaybackAudioFocus()
         mediaPlayer?.let { mp ->
             runCatching {
                 if (mp.isPlaying) mp.stop()

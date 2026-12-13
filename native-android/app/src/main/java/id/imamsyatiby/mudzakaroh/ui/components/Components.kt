@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +47,7 @@ fun ThemeSwitcherPill(
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (selected) p.accent else Color.Transparent)
                     .clickable { onSelect(theme) }
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                    .padding(horizontal = 11.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = theme.label,
@@ -90,7 +91,7 @@ fun AdminBanner(onLogoutAdmin: () -> Unit) {
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = p.textMain,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
             )
         }
     }
@@ -121,7 +122,7 @@ fun AdminLoginDialog(
     onSubmit: (String) -> Unit
 ) {
     val p = LocalEditorialPalette.current
-    var pin by remember { mutableStateOf("") }
+    var pin by rememberSaveable { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,

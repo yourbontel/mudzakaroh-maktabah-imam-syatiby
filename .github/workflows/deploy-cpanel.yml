@@ -14,9 +14,9 @@ on:
         default: true
         type: boolean
       verify_tls:
-        description: "Verifikasi ketat SAN/hostname sertifikat FTPS (matikan jika CPANEL_FTP_HOST berupa IP/sertifikat bersama)."
+        description: "Verifikasi ketat SAN/hostname sertifikat FTPS (matikan hanya jika CPANEL_FTP_HOST berupa IP/sertifikat bersama)."
         required: false
-        default: false
+        default: true
         type: boolean
       allow_plain_ftp:
         description: "Izinkan FTP tanpa enkripsi TLS hanya jika server tidak mendukung FTPS."
@@ -60,7 +60,7 @@ jobs:
           CPANEL_API_DIR: ${{ secrets.CPANEL_API_DIR }}
           OVERWRITE_CONFIG: ${{ github.event.inputs.overwrite_config || 'false' }}
           DELETE_SCHEMA_SQL: ${{ github.event.inputs.delete_schema_sql || 'true' }}
-          VERIFY_TLS: ${{ github.event.inputs.verify_tls || 'false' }}
+          VERIFY_TLS: ${{ (github.event_name == 'workflow_dispatch' && format('{0}', github.event.inputs.verify_tls)) || (vars.CPANEL_FTP_INSECURE == 'true' && 'false' || 'true') }}
           ALLOW_PLAIN_FTP: ${{ github.event.inputs.allow_plain_ftp || 'false' }}
         run: |
           python3 - <<'PY'
@@ -89,9 +89,23 @@ jobs:
               print(f"::error::Secrets belum diisi di GitHub Settings -> Secrets -> Actions: {', '.join(missing)}")
               sys.exit(1)
 
+          import ipaddress
+
           if "://" in host:
               host = host.split("://", 1)[1]
           host = host.rstrip("/")
+
+          host_only = host.split(":", 1)[0]
+          is_raw_ip = False
+          try:
+              ipaddress.ip_address(host_only)
+              is_raw_ip = True
+          except ValueError:
+              is_raw_ip = False
+
+          if is_raw_ip and verify_tls:
+              print("::warning::CPANEL_FTP_HOST berupa alamat IP mentah sehingga SAN TLS tidak dapat diverifikasi. Disarankan memakai hostname domain server agar verify_tls aktif penuh.")
+              verify_tls = False
 
           configured_dir = raw_dir or "/public_html/mudzakaroh-api"
           if not configured_dir.startswith("/"):

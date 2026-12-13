@@ -291,5 +291,14 @@ export const syncService = {
       body: { ...target, newPassword }
     });
     return res.message || 'Kata sandi pelajar berhasil direset.';
+  },
+
+  async changeAdminPin(token: string, currentPin: string, newPin: string): Promise<string> {
+    const res = await callApi<{ ok: boolean; message?: string }>('change_admin_pin', {
+      method: 'POST',
+      token,
+      body: { currentPin, newPin }
+    });
+    return res.message || 'PIN / kata sandi Super Admin berhasil diperbarui.';
   }
 };

@@ -12,8 +12,8 @@ android {
         applicationId = "id.imamsyatiby.mudzakaroh"
         minSdk = 24
         targetSdk = 35
-        versionCode = 18
-        versionName = "2.1.14"
+        versionCode = 19
+        versionName = "2.1.15"
 
         vectorDrawables {
             useSupportLibrary = true

@@ -1,11 +1,11 @@
 {
-  "version": "2.1.14",
-  "versionCode": 18,
-  "released_at": "2026-12-06",
+  "version": "2.1.15",
+  "versionCode": 19,
+  "released_at": "2026-12-14",
   "min_native_version": "2.1.0",
   "apk_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases/latest/download/mudzakaroh-syatiby-native-release.apk",
   "release_url": "https://github.com/yourbontel/mudzakaroh-maktabah-imam-syatiby/releases",
   "bundle_url": "",
   "catalog_url": "./data/library.json",
-  "notes": "Pembaruan paket data kitab Ushul al-Fiqh v2.4 & Taqrib Dar' Ta'arudh v2.3 dengan durasi audio sinkron ffprobe dan transkrip ringkasan Arab (203 sub-bab suara pria studio Charon), disertai auto-upgrade cache kitab offline pada Web/PWA dan Android Native."
+  "notes": "Desain baru responsif HP & Tablet (tampilan aplikasi penuh tanpa bingkai simulator, navigasi adaptif Tablet/Lanskap, serta pembaca Dwibahasa 2 kolom berdampingan), offline PWA, jeda otomatis audio saat panggilan, dan penguatan keamanan server."
 }

@@ -33,13 +33,17 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
@@ -120,16 +124,18 @@ fun ReaderScreen(
         }
     }
 
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val isBilingualTwoColumn = state.readerMode == ReaderMode.BILINGUAL && screenWidthDp >= 700
     val bookmarked = state.bookmarks.containsKey(vm.bmKey(state.currentBookId, unit.unitId, page.bookPage))
     val quizLocked = vm.isQuizLocked(state.currentBookId, unit.unitId)
     val matLocked = vm.isMaterialLocked(state.currentBookId, unit.unitId)
     val isAdmin = state.currentUser?.isAdmin == true
     val (activeSubIdx, pageSubtopicIndices) = vm.resolveActiveSubtopicInfo(unit, page.bookPage, state.selectedSubtopicIdx)
-    var expandedTranscriptKey by remember { mutableStateOf<String?>(null) }
-    var editingAudioSubIdx by remember { mutableStateOf<Int?>(null) }
-    var draftAudioDriveLink by remember { mutableStateOf("") }
-    var draftAudioTranscript by remember { mutableStateOf("") }
-    var draftAudioError by remember { mutableStateOf("") }
+    var expandedTranscriptKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingAudioSubIdx by rememberSaveable { mutableStateOf<Int?>(null) }
+    var draftAudioDriveLink by rememberSaveable { mutableStateOf("") }
+    var draftAudioTranscript by rememberSaveable { mutableStateOf("") }
+    var draftAudioError by rememberSaveable { mutableStateOf("") }
 
     val bookKajian = state.accessConfig.kajianMarkers[state.currentBookId]
     val isPlannedHere = bookKajian?.planned?.let { it.unitId == unit.unitId && it.bookPage == page.bookPage } == true
@@ -141,16 +147,16 @@ fun ReaderScreen(
     val completedIdIdx = if (isCompletedHere && bookKajian?.completed?.sentenceLang == "id") bookKajian?.completed?.sentenceIndex else null
     val isSelectingKajian = isAdmin && state.kajianSelectionKind != null
 
-    var editingKajianKind by remember { mutableStateOf<KajianMarkerKind?>(null) }
+    var editingKajianKind by rememberSaveable { mutableStateOf<KajianMarkerKind?>(null) }
     LaunchedEffect(state.kajianSelectionKind) {
         if (state.kajianSelectionKind == null) {
             editingKajianKind = null
         }
     }
-    var draftKajianNote by remember { mutableStateOf("") }
-    var draftSentenceIdx by remember { mutableStateOf<Int?>(null) }
-    var draftSentenceLang by remember { mutableStateOf("ar") }
-    var draftSentenceText by remember { mutableStateOf("") }
+    var draftKajianNote by rememberSaveable { mutableStateOf("") }
+    var draftSentenceIdx by rememberSaveable { mutableStateOf<Int?>(null) }
+    var draftSentenceLang by rememberSaveable { mutableStateOf("ar") }
+    var draftSentenceText by rememberSaveable { mutableStateOf("") }
     val arabicFont = ArabicFonts.resolve(state.arabicFont)
     val parsedArabic = remember(page.textAr, state.showHarakat) {
         ArabicFormatter.parseKitabPage(page.textAr, "ar", state.showHarakat)
@@ -159,10 +165,16 @@ fun ReaderScreen(
         ArabicFormatter.parseKitabPage(page.textId, "id", true)
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(p.bgApp)
+            .background(p.bgApp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = if (isBilingualTwoColumn) 1152.dp else 780.dp)
+            .fillMaxSize()
             .onGloballyPositioned {
                 scrollRootY = it.positionInRoot().y
                 hasScrollRoot = true
@@ -205,7 +217,7 @@ fun ReaderScreen(
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(if (active) p.accent else Color.Transparent)
                                 .clickable { vm.setReaderMode(mode) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
                             Text(mode.label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (active) Color.White else p.textMuted)
                         }
@@ -217,25 +229,39 @@ fun ReaderScreen(
                         .clip(RoundedCornerShape(10.dp))
                         .background(p.bgApp)
                         .border(1.dp, p.border, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        "A-",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.textMuted,
-                        modifier = Modifier.clickable { vm.adjustFontSize(-2) }.padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 36.dp, minHeight = 34.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { vm.adjustFontSize(-2) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "A-",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.textMuted
+                        )
+                    }
                     Text("${state.arabicFontSize}", fontSize = 11.sp, color = p.textLight)
-                    Text(
-                        "A+",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.textMuted,
-                        modifier = Modifier.clickable { vm.adjustFontSize(2) }.padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 36.dp, minHeight = 34.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { vm.adjustFontSize(2) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "A+",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.textMuted
+                        )
+                    }
                 }
             }
 
@@ -248,39 +274,39 @@ fun ReaderScreen(
             ) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ArabicFontChoice.entries.forEach { font ->
                         val active = state.arabicFont == font
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = if (active) p.accentSoft else p.bgApp,
                             border = BorderStroke(1.dp, if (active) p.accentText else p.border),
                             modifier = Modifier.clickable { vm.setArabicFont(font) }
                         ) {
                             Text(
                                 font.label,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (active) p.accentText else p.textMuted,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                             )
                         }
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = if (state.showHarakat) p.goldSoft else p.bgApp,
                         border = BorderStroke(1.dp, if (state.showHarakat) p.gold else p.border),
                         modifier = Modifier.clickable { vm.toggleHarakat() }
                     ) {
                         Text(
                             if (state.showHarakat) "Harakat" else "Gundul",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = if (state.showHarakat) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (state.showHarakat) p.textMain else p.textMuted,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                         )
                     }
                 }
@@ -870,7 +896,7 @@ fun ReaderScreen(
                         modifier = Modifier.clickable { vm.togglePageBookmark() }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -1119,116 +1145,174 @@ fun ReaderScreen(
                 }
 
                 val pageBodyContent: @Composable () -> Unit = {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        if (state.readerMode != ReaderMode.INDONESIAN) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    if (parsedArabic.bodyBlocks.isEmpty() && parsedArabic.footnoteBlocks.isEmpty()) {
-                                        Text(
-                                            "Halaman pemisah kitab (kosong pada cetakan asli).",
-                                            fontSize = 12.sp,
-                                            fontStyle = FontStyle.Italic,
-                                            color = p.textLight,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
-                                        )
-                                    } else {
-                                        parsedArabic.bodyBlocks.forEach { block ->
-                                            KitabSentenceBlockText(
-                                                block = block,
-                                                lang = "ar",
-                                                plannedSentenceIdx = plannedArIdx,
-                                                completedSentenceIdx = completedArIdx,
-                                                isSelecting = isSelectingKajian,
-                                                fontFamily = arabicFont,
-                                                fontSize = if (block.isHeading) (state.arabicFontSize + 1).sp else state.arabicFontSize.sp,
-                                                fontWeight = if (block.isHeading) FontWeight.Bold else FontWeight.Normal,
-                                                textColor = if (block.isHeading) p.heading else p.textMain,
-                                                lineHeight = (state.arabicFontSize * 2.05f).sp,
-                                                p = p,
-                                                scrollRootY = scrollRootY,
-                                                hasScrollRoot = hasScrollRoot,
-                                                getScrollValue = { scrollState.value },
-                                                onReportSentenceY = { sIdx, yPos -> sentenceYPositions["ar:$sIdx"] = yPos },
-                                                onSelectSentence = { sIdx -> onSentenceTap("ar", sIdx) }
-                                            )
-                                        }
-                                        if (parsedArabic.footnoteBlocks.isNotEmpty()) {
-                                            HorizontalDivider(color = p.border)
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                parsedArabic.footnoteBlocks.forEach { footBlock ->
-                                                    KitabSentenceBlockText(
-                                                        block = footBlock,
-                                                        lang = "ar",
-                                                        plannedSentenceIdx = plannedArIdx,
-                                                        completedSentenceIdx = completedArIdx,
-                                                        isSelecting = isSelectingKajian,
-                                                        fontFamily = arabicFont,
-                                                        fontSize = (state.arabicFontSize * 0.76f).sp,
-                                                        fontWeight = FontWeight.Normal,
-                                                        textColor = p.textMuted,
-                                                        lineHeight = (state.arabicFontSize * 1.45f).sp,
-                                                        p = p,
-                                                        scrollRootY = scrollRootY,
-                                                        hasScrollRoot = hasScrollRoot,
-                                                        getScrollValue = { scrollState.value },
-                                                        onReportSentenceY = { sIdx, yPos -> sentenceYPositions["ar:$sIdx"] = yPos },
-                                                        onSelectSentence = { sIdx -> onSentenceTap("ar", sIdx) }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (state.readerMode == ReaderMode.BILINGUAL) {
-                            HorizontalDivider(color = p.gold.copy(alpha = 0.35f))
-                            Text("TERJEMAHAN INDONESIA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.gold)
-                        }
-
-                        if (state.readerMode != ReaderMode.ARABIC) {
-                            val idSize = (state.arabicFontSize * 0.72f).coerceAtLeast(14f)
-                            val allIndoBlocks = parsedIndo.bodyBlocks + parsedIndo.footnoteBlocks
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (allIndoBlocks.isEmpty()) {
+                    @Composable
+                    fun renderArabicBlocks() {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (parsedArabic.bodyBlocks.isEmpty() && parsedArabic.footnoteBlocks.isEmpty()) {
                                     Text(
                                         "Halaman pemisah kitab (kosong pada cetakan asli).",
                                         fontSize = 12.sp,
                                         fontStyle = FontStyle.Italic,
                                         color = p.textLight,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
                                     )
                                 } else {
-                                    allIndoBlocks.forEach { block ->
+                                    parsedArabic.bodyBlocks.forEach { block ->
                                         KitabSentenceBlockText(
                                             block = block,
-                                            lang = "id",
-                                            plannedSentenceIdx = plannedIdIdx,
-                                            completedSentenceIdx = completedIdIdx,
+                                            lang = "ar",
+                                            plannedSentenceIdx = plannedArIdx,
+                                            completedSentenceIdx = completedArIdx,
                                             isSelecting = isSelectingKajian,
-                                            fontFamily = null,
-                                            fontSize = if (block.isHeading) (idSize + 1f).sp else idSize.sp,
+                                            fontFamily = arabicFont,
+                                            fontSize = if (block.isHeading) (state.arabicFontSize + 1).sp else state.arabicFontSize.sp,
                                             fontWeight = if (block.isHeading) FontWeight.Bold else FontWeight.Normal,
                                             textColor = if (block.isHeading) p.heading else p.textMain,
-                                            lineHeight = (idSize * 1.65f).sp,
+                                            lineHeight = (state.arabicFontSize * 2.05f).sp,
                                             p = p,
                                             scrollRootY = scrollRootY,
                                             hasScrollRoot = hasScrollRoot,
                                             getScrollValue = { scrollState.value },
-                                            onReportSentenceY = { sIdx, yPos -> sentenceYPositions["id:$sIdx"] = yPos },
-                                            onSelectSentence = { sIdx -> onSentenceTap("id", sIdx) }
+                                            onReportSentenceY = { sIdx, yPos -> sentenceYPositions["ar:$sIdx"] = yPos },
+                                            onSelectSentence = { sIdx -> onSentenceTap("ar", sIdx) }
                                         )
                                     }
+                                    if (parsedArabic.footnoteBlocks.isNotEmpty()) {
+                                        HorizontalDivider(color = p.border)
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            parsedArabic.footnoteBlocks.forEach { footBlock ->
+                                                KitabSentenceBlockText(
+                                                    block = footBlock,
+                                                    lang = "ar",
+                                                    plannedSentenceIdx = plannedArIdx,
+                                                    completedSentenceIdx = completedArIdx,
+                                                    isSelecting = isSelectingKajian,
+                                                    fontFamily = arabicFont,
+                                                    fontSize = (state.arabicFontSize * 0.76f).sp,
+                                                    fontWeight = FontWeight.Normal,
+                                                    textColor = p.textMuted,
+                                                    lineHeight = (state.arabicFontSize * 1.45f).sp,
+                                                    p = p,
+                                                    scrollRootY = scrollRootY,
+                                                    hasScrollRoot = hasScrollRoot,
+                                                    getScrollValue = { scrollState.value },
+                                                    onReportSentenceY = { sIdx, yPos -> sentenceYPositions["ar:$sIdx"] = yPos },
+                                                    onSelectSentence = { sIdx -> onSentenceTap("ar", sIdx) }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
+                            }
+                        }
+                    }
+
+                    @Composable
+                    fun renderIndoBlocks() {
+                        val idSize = (state.arabicFontSize * 0.72f).coerceAtLeast(14f)
+                        val allIndoBlocks = parsedIndo.bodyBlocks + parsedIndo.footnoteBlocks
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (allIndoBlocks.isEmpty()) {
+                                Text(
+                                    "Halaman pemisah kitab (kosong pada cetakan asli).",
+                                    fontSize = 12.sp,
+                                    fontStyle = FontStyle.Italic,
+                                    color = p.textLight,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                allIndoBlocks.forEach { block ->
+                                    KitabSentenceBlockText(
+                                        block = block,
+                                        lang = "id",
+                                        plannedSentenceIdx = plannedIdIdx,
+                                        completedSentenceIdx = completedIdIdx,
+                                        isSelecting = isSelectingKajian,
+                                        fontFamily = null,
+                                        fontSize = if (block.isHeading) (idSize + 1f).sp else idSize.sp,
+                                        fontWeight = if (block.isHeading) FontWeight.Bold else FontWeight.Normal,
+                                        textColor = if (block.isHeading) p.heading else p.textMain,
+                                        lineHeight = (idSize * 1.65f).sp,
+                                        p = p,
+                                        scrollRootY = scrollRootY,
+                                        hasScrollRoot = hasScrollRoot,
+                                        getScrollValue = { scrollState.value },
+                                        onReportSentenceY = { sIdx, yPos -> sentenceYPositions["id:$sIdx"] = yPos },
+                                        onSelectSentence = { sIdx -> onSentenceTap("id", sIdx) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (isBilingualTwoColumn) {
+                        val dividerColor = p.border
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .drawBehind {
+                                    val x = size.width / 2f
+                                    val pad = 18.dp.toPx()
+                                    drawLine(
+                                        color = dividerColor,
+                                        start = Offset(x, pad),
+                                        end = Offset(x, (size.height - pad).coerceAtLeast(pad)),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                }
+                                .padding(18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text("TERJEMAHAN INDONESIA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                                HorizontalDivider(color = p.gold.copy(alpha = 0.35f))
+                                renderIndoBlocks()
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("MATAN ARAB", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                                    Text("النص العربي", fontFamily = ArabicFonts.Naskh, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+                                }
+                                HorizontalDivider(color = p.accent.copy(alpha = 0.3f))
+                                renderArabicBlocks()
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            if (state.readerMode != ReaderMode.INDONESIAN) {
+                                renderArabicBlocks()
+                            }
+
+                            if (state.readerMode == ReaderMode.BILINGUAL) {
+                                HorizontalDivider(color = p.gold.copy(alpha = 0.35f))
+                                Text("TERJEMAHAN INDONESIA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                            }
+
+                            if (state.readerMode != ReaderMode.ARABIC) {
+                                renderIndoBlocks()
                             }
                         }
                     }
@@ -1254,7 +1338,8 @@ fun ReaderScreen(
                 enabled = state.currentPageIdx > 0,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = p.bgCard),
-                border = BorderStroke(1.dp, p.border)
+                border = BorderStroke(1.dp, p.border),
+                modifier = Modifier.height(44.dp)
             ) {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null)
                 Text("Sebelumnya", fontSize = 12.sp)
@@ -1267,7 +1352,8 @@ fun ReaderScreen(
                 enabled = state.currentPageIdx < unit.pages.size - 1,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = p.bgCard),
-                border = BorderStroke(1.dp, p.border)
+                border = BorderStroke(1.dp, p.border),
+                modifier = Modifier.height(44.dp)
             ) {
                 Text("Berikutnya", fontSize = 12.sp)
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
@@ -1296,6 +1382,7 @@ fun ReaderScreen(
                 color = if (quizLocked) p.textLight else Color.White
             )
         }
+    }
     }
 
     editingKajianKind?.let { kind ->

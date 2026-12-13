@@ -69,6 +69,18 @@ function rateKey(string $bucket, string $identifier): string
 
 function assertNotRateLimited(PDO $pdo, string $key): void
 {
+    static $prunedOnce = false;
+    if (!$prunedOnce) {
+        $prunedOnce = true;
+        $now = time();
+        try {
+            $prune = $pdo->prepare('DELETE FROM mudzakaroh_rate_limits WHERE (blocked_until > 0 AND blocked_until < ?) OR (blocked_until = 0 AND first_attempt_at < ?)');
+            $prune->execute([$now - 3600, $now - 7200]);
+        } catch (Throwable $e) {
+            // Ignore transient cleanup lock
+        }
+    }
+
     $stmt = $pdo->prepare('SELECT blocked_until FROM mudzakaroh_rate_limits WHERE rate_key = ? LIMIT 1');
     $stmt->execute([$key]);
     $row = $stmt->fetch();
@@ -210,18 +222,55 @@ function isSafeKey(string $key, int $maxLen = 100): bool
     return $key !== '' && strlen($key) <= $maxLen && preg_match('/^[a-z0-9_.:@-]+$/i', $key) === 1;
 }
 
-function sanitizeScoreSummary($raw): ?array
+function sanitizeScoreSummary($raw, ?array $validCompletedUnits = null, $validQuizAnswers = null): ?array
 {
     if (!is_array($raw)) {
         return null;
     }
+
+    $completedLookup = null;
+    if (is_array($validCompletedUnits)) {
+        $completedLookup = [];
+        foreach ($validCompletedUnits as $cu) {
+            $completedLookup[(string) $cu] = true;
+        }
+    }
+
+    $quizMap = is_array($validQuizAnswers) ? $validQuizAnswers : null;
+
     $booksOut = [];
+    $sumBookCorrect = 0;
+    $sumBookAnswered = 0;
+    $sumBookCompleted = 0;
+
     if (is_array($raw['books'] ?? null)) {
         $bookCount = 0;
         foreach ($raw['books'] as $bookId => $b) {
             if ($bookCount >= 100) break;
             $bookIdStr = (string) $bookId;
             if (!isSafeKey($bookIdStr, 80) || !is_array($b)) continue;
+
+            $maxBookAnswered = null;
+            if ($quizMap !== null) {
+                $maxBookAnswered = 0;
+                $prefix = $bookIdStr . '::';
+                foreach ($quizMap as $uk => $ansArr) {
+                    if (str_starts_with((string) $uk, $prefix) && is_array($ansArr)) {
+                        $maxBookAnswered += count($ansArr);
+                    }
+                }
+            }
+
+            $maxBookCompleted = null;
+            if ($completedLookup !== null) {
+                $maxBookCompleted = 0;
+                $prefix = $bookIdStr . '::';
+                foreach ($completedLookup as $ck => $_) {
+                    if (str_starts_with($ck, $prefix)) {
+                        $maxBookCompleted++;
+                    }
+                }
+            }
 
             $unitsOut = [];
             if (is_array($b['units'] ?? null)) {
@@ -230,38 +279,96 @@ function sanitizeScoreSummary($raw): ?array
                     if ($unitCount >= 300) break;
                     $uIdStr = (string) $uId;
                     if (!isSafeKey($uIdStr, 80) || !is_array($u)) continue;
+
+                    $uAnswered = max(0, (int) ($u['answered'] ?? 0));
+                    if ($quizMap !== null) {
+                        $uKeyFull = $bookIdStr . '::' . $uIdStr;
+                        $actualUAns = is_array($quizMap[$uKeyFull] ?? null) ? count($quizMap[$uKeyFull]) : 0;
+                        $uAnswered = min($uAnswered, $actualUAns);
+                    }
+                    $uTotal = max($uAnswered, (int) ($u['total'] ?? 0));
+                    $uCorrect = min($uAnswered, max(0, (int) ($u['correct'] ?? 0)));
+                    $uScore = $uAnswered > 0 ? (int) round(($uCorrect / $uAnswered) * 100) : 0;
+
                     $unitsOut[$uIdStr] = [
                         'unitNumber' => max(0, (int) ($u['unitNumber'] ?? 0)),
                         'unitTitle' => truncateSafe((string) ($u['unitTitle'] ?? ''), 200),
-                        'correct' => max(0, (int) ($u['correct'] ?? 0)),
-                        'answered' => max(0, (int) ($u['answered'] ?? 0)),
-                        'total' => max(0, (int) ($u['total'] ?? 0)),
-                        'score' => max(0, min(100, (int) ($u['score'] ?? 0))),
+                        'correct' => $uCorrect,
+                        'answered' => $uAnswered,
+                        'total' => $uTotal,
+                        'score' => max(0, min(100, $uScore)),
                     ];
                     $unitCount++;
                 }
             }
 
+            $bAnswered = max(0, (int) ($b['answered'] ?? 0));
+            if ($maxBookAnswered !== null) {
+                $bAnswered = min($bAnswered, $maxBookAnswered);
+            }
+            $bCorrect = min($bAnswered, max(0, (int) ($b['correct'] ?? 0)));
+            $bTotalQ = max($bAnswered, (int) ($b['totalQuestions'] ?? 0));
+            $bScore = $bAnswered > 0 ? (int) round(($bCorrect / $bAnswered) * 100) : 0;
+            $bCompleted = max(0, (int) ($b['completedUnits'] ?? 0));
+            if ($maxBookCompleted !== null) {
+                $bCompleted = min($bCompleted, $maxBookCompleted);
+            }
+
             $booksOut[$bookIdStr] = [
                 'bookTitle' => truncateSafe((string) ($b['bookTitle'] ?? $bookIdStr), 200),
                 'category' => truncateSafe((string) ($b['category'] ?? ''), 100),
-                'correct' => max(0, (int) ($b['correct'] ?? 0)),
-                'answered' => max(0, (int) ($b['answered'] ?? 0)),
-                'totalQuestions' => max(0, (int) ($b['totalQuestions'] ?? 0)),
-                'score' => max(0, min(100, (int) ($b['score'] ?? 0))),
-                'completedUnits' => max(0, (int) ($b['completedUnits'] ?? 0)),
+                'correct' => $bCorrect,
+                'answered' => $bAnswered,
+                'totalQuestions' => $bTotalQ,
+                'score' => max(0, min(100, $bScore)),
+                'completedUnits' => $bCompleted,
                 'units' => count($unitsOut) > 0 ? $unitsOut : new stdClass(),
             ];
+            $sumBookCorrect += $bCorrect;
+            $sumBookAnswered += $bAnswered;
+            $sumBookCompleted += $bCompleted;
             $bookCount++;
         }
     }
 
+    $maxAllAnswered = null;
+    if ($quizMap !== null) {
+        $maxAllAnswered = 0;
+        foreach ($quizMap as $ansArr) {
+            if (is_array($ansArr)) {
+                $maxAllAnswered += count($ansArr);
+            }
+        }
+    }
+    $maxAllCompleted = $completedLookup !== null ? count($completedLookup) : null;
+
+    $totalAnswered = max(0, (int) ($raw['totalAnswered'] ?? 0));
+    if ($maxAllAnswered !== null) {
+        $totalAnswered = min($totalAnswered, $maxAllAnswered);
+    }
+    if (count($booksOut) > 0) {
+        $totalAnswered = min($totalAnswered, $sumBookAnswered);
+    }
+    $totalCorrect = min($totalAnswered, max(0, (int) ($raw['totalCorrect'] ?? 0)));
+    if (count($booksOut) > 0) {
+        $totalCorrect = min($totalCorrect, $sumBookCorrect);
+    }
+    $totalQuestions = max($totalAnswered, (int) ($raw['totalQuestions'] ?? 0));
+    $completedUnitsOut = max(0, (int) ($raw['completedUnits'] ?? 0));
+    if ($maxAllCompleted !== null) {
+        $completedUnitsOut = min($completedUnitsOut, $maxAllCompleted);
+    }
+    if (count($booksOut) > 0 && $sumBookCompleted > 0) {
+        $completedUnitsOut = min($completedUnitsOut, max($sumBookCompleted, $maxAllCompleted ?? $sumBookCompleted));
+    }
+    $scoreOut = $totalAnswered > 0 ? (int) round(($totalCorrect / $totalAnswered) * 100) : 0;
+
     return [
-        'totalCorrect' => max(0, (int) ($raw['totalCorrect'] ?? 0)),
-        'totalAnswered' => max(0, (int) ($raw['totalAnswered'] ?? 0)),
-        'totalQuestions' => max(0, (int) ($raw['totalQuestions'] ?? 0)),
-        'score' => max(0, min(100, (int) ($raw['score'] ?? 0))),
-        'completedUnits' => max(0, (int) ($raw['completedUnits'] ?? 0)),
+        'totalCorrect' => $totalCorrect,
+        'totalAnswered' => $totalAnswered,
+        'totalQuestions' => $totalQuestions,
+        'score' => max(0, min(100, $scoreOut)),
+        'completedUnits' => $completedUnitsOut,
         'books' => count($booksOut) > 0 ? $booksOut : new stdClass(),
     ];
 }
@@ -889,6 +996,21 @@ function ensureCachedAudioPack(string $fileId, string $fileName): array
         @unlink($cachePath);
     }
 
+    $lockPath = $cachePath . '.lock';
+    $lockFp = @fopen($lockPath, 'cb');
+    if ($lockFp) {
+        @flock($lockFp, LOCK_EX);
+        clearstatcache(true, $cachePath);
+        if (is_file($cachePath) && filesize($cachePath) > 1024 && (time() - filemtime($cachePath)) < 604800) {
+            $sig = @file_get_contents($cachePath, false, null, 0, 4);
+            if ($sig === "PK\x03\x04") {
+                @flock($lockFp, LOCK_UN);
+                @fclose($lockFp);
+                return ['ok' => true, 'path' => $cachePath];
+            }
+        }
+    }
+
     $candidates = [
         'https://drive.usercontent.google.com/download?id=' . rawurlencode($fileId) . '&export=download&confirm=t',
         'https://drive.google.com/uc?export=download&confirm=t&id=' . rawurlencode($fileId),
@@ -954,6 +1076,10 @@ function ensureCachedAudioPack(string $fileId, string $fileName): array
             if ($sig === "PK\x03\x04") {
                 @rename($tmpPath, $cachePath);
                 if (is_file($cachePath)) {
+                    if ($lockFp) {
+                        @flock($lockFp, LOCK_UN);
+                        @fclose($lockFp);
+                    }
                     return ['ok' => true, 'path' => $cachePath];
                 }
             }
@@ -962,6 +1088,10 @@ function ensureCachedAudioPack(string $fileId, string $fileName): array
         $lastError = $aborted !== '' ? $aborted : ($curlErr !== '' ? $curlErr : 'HTTP ' . $httpCode);
     }
 
+    if ($lockFp) {
+        @flock($lockFp, LOCK_UN);
+        @fclose($lockFp);
+    }
     return ['ok' => false, 'status' => 502, 'error' => $lastError];
 }
 
@@ -1102,6 +1232,7 @@ $action = trim((string) ($_GET['action'] ?? 'health'));
 $ttlDays = (int) ($config['session_ttl_days'] ?? 14);
 $adminTtlHours = (int) ($config['admin_session_ttl_hours'] ?? 12);
 
+$getOrHeadActions = ['stream_audio', 'audio_manifest', 'audio_pack', 'stream_pack_audio'];
 $getActions = ['health', 'get_access_config', 'get_state', 'get_leaderboard', 'admin_list_users'];
 $postActions = [
     'register',
@@ -1115,9 +1246,9 @@ $postActions = [
     'change_admin_pin',
 ];
 
-if ($action === 'stream_audio') {
+if (in_array($action, $getOrHeadActions, true)) {
     if ($method !== 'GET' && $method !== 'HEAD') {
-        respond(405, ['ok' => false, 'error' => 'Metode HTTP harus GET atau HEAD untuk stream_audio.']);
+        respond(405, ['ok' => false, 'error' => 'Metode HTTP harus GET atau HEAD untuk endpoint audio ini.']);
     }
 } elseif (in_array($action, $getActions, true) && $method !== 'GET') {
     respond(405, ['ok' => false, 'error' => 'Metode HTTP harus GET untuk action ini.']);
@@ -1328,9 +1459,14 @@ switch ($action) {
         $chk = $pdo->prepare('SELECT id FROM mudzakaroh_users WHERE username = ? LIMIT 1');
         $chk->execute([$username]);
         if ($chk->fetch()) {
-            recordFailedAttempt($pdo, $ipKey, 20, 3600, 1800);
+            recordFailedAttempt($pdo, $ipKey, 60, 3600, 900);
             respond(409, ['ok' => false, 'error' => 'Username/email ini sudah terdaftar. Silakan masuk.']);
         }
+
+        // Batasi pembuatan akun baru massal dari satu IP (tetap ramah bagi satu kelas/halaqah Wi-Fi bersama)
+        $regCreateKey = rateKey('register_create_ip', getClientIp());
+        assertNotRateLimited($pdo, $regCreateKey);
+        recordFailedAttempt($pdo, $regCreateKey, 40, 3600, 1800);
 
         $ins = $pdo->prepare('INSERT INTO mudzakaroh_users (username, password_hash, name, class_code, is_admin) VALUES (?, ?, ?, ?, 0)');
         $ins->execute([$username, password_hash($password, PASSWORD_DEFAULT), $name, $classCode]);
@@ -1374,7 +1510,7 @@ switch ($action) {
         $user = $stmt->fetch();
 
         if (!$user || !password_verify($password, $user['password_hash'])) {
-            recordFailedAttempt($pdo, $ipKey, 20, 900, 900);
+            recordFailedAttempt($pdo, $ipKey, 80, 900, 900);
             recordFailedAttempt($pdo, $userKey, 8, 900, 900);
             respond(401, ['ok' => false, 'error' => 'Username atau kata sandi salah.']);
         }
@@ -1538,7 +1674,11 @@ switch ($action) {
         $bookmarks = sanitizeBookmarks($body['bookmarks'] ?? null);
         $flaggedQuestions = sanitizeFlaggedQuestions($body['flaggedQuestions'] ?? null);
         $preferences = sanitizePreferences($body['preferences'] ?? null);
-        $scoreSummary = sanitizeScoreSummary($body['scoreSummary'] ?? null);
+        $scoreSummary = sanitizeScoreSummary(
+            $body['scoreSummary'] ?? null,
+            $completedUnits,
+            is_array($quizAnswers) ? $quizAnswers : []
+        );
         if ($scoreSummary !== null) {
             $preferences['scoreSummary'] = $scoreSummary;
         }
@@ -1596,11 +1736,13 @@ switch ($action) {
         ');
         $entries = [];
         while ($row = $stmt->fetch()) {
-            $prefs = json_decode((string) ($row['preferences_json'] ?? ''), true);
-            $summary = sanitizeScoreSummary($prefs['scoreSummary'] ?? null);
             $completedArr = json_decode((string) ($row['completed_units_json'] ?? ''), true);
-            $completedCount = is_array($completedArr) ? count($completedArr) : 0;
+            $validCompleted = is_array($completedArr) ? $completedArr : [];
+            $completedCount = count($validCompleted);
             $quizArr = json_decode((string) ($row['quiz_answers_json'] ?? ''), true);
+            $validQuiz = is_array($quizArr) ? $quizArr : [];
+            $prefs = json_decode((string) ($row['preferences_json'] ?? ''), true);
+            $summary = sanitizeScoreSummary($prefs['scoreSummary'] ?? null, $validCompleted, $validQuiz);
 
             $totalCorrect = 0;
             $totalAnswered = 0;
@@ -1808,6 +1950,10 @@ switch ($action) {
             $ins = $pdo->prepare('INSERT INTO mudzakaroh_settings (setting_key, setting_value) VALUES (?, ?)');
             $ins->execute(['admin_pin_hash', $newHash]);
         }
+
+        // Cabut seluruh sesi Super Admin lain yang sedang aktif (kecuali sesi saat ini)
+        $revokeOthers = $pdo->prepare('DELETE FROM mudzakaroh_sessions WHERE is_admin_session = 1 AND token != ?');
+        $revokeOthers->execute([$session['token_hash']]);
 
         respond(200, [
             'ok' => true,

@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -36,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import id.imamsyatiby.mudzakaroh.model.AppScreen
+import id.imamsyatiby.mudzakaroh.model.AudioPlaybackStatus
+import id.imamsyatiby.mudzakaroh.model.ReaderMode
 import id.imamsyatiby.mudzakaroh.ui.components.AdminBanner
 import id.imamsyatiby.mudzakaroh.ui.components.AdminLoginDialog
 import id.imamsyatiby.mudzakaroh.ui.components.ThemeSwitcherPill
@@ -91,6 +95,10 @@ fun MudzakarohAppRoot(
     vm: MainViewModel
 ) {
     val p = LocalEditorialPalette.current
+    val config = LocalConfiguration.current
+    val isTablet = config.screenWidthDp >= 600
+    val isCompactLandscape = config.screenHeightDp < 480 && config.screenWidthDp > config.screenHeightDp
+    val useNavigationRail = isTablet || isCompactLandscape
 
     BackHandler(enabled = state.currentUser != null && (state.showAdminModal || state.screen != AppScreen.LIBRARY)) {
         vm.handleHardwareBack()
@@ -132,6 +140,24 @@ fun MudzakarohAppRoot(
             )
         }
         else -> {
+            val primarySelected = state.screen != AppScreen.PROGRESS
+            val primaryLabel = if (state.screen == AppScreen.LIBRARY) "Perpustakaan" else "Daftar Isi"
+            val onPrimaryNavClick: () -> Unit = {
+                when (state.screen) {
+                    AppScreen.READER, AppScreen.QUIZ -> vm.switchScreen(AppScreen.TOC)
+                    AppScreen.PROGRESS -> vm.switchScreen(
+                        if (state.booksData.containsKey(state.currentBookId)) AppScreen.TOC else AppScreen.LIBRARY
+                    )
+                    else -> vm.switchScreen(AppScreen.LIBRARY)
+                }
+            }
+
+            val maxHeaderWidth = when {
+                state.screen == AppScreen.READER && state.readerMode == ReaderMode.BILINGUAL && config.screenWidthDp >= 700 -> 1152.dp
+                state.screen == AppScreen.READER || state.screen == AppScreen.QUIZ -> 820.dp
+                else -> 1040.dp
+            }
+
             Scaffold(
                 containerColor = p.bgApp,
                 topBar = {
@@ -141,8 +167,19 @@ fun MudzakarohAppRoot(
                                 .fillMaxWidth()
                                 .statusBarsPadding()
                         ) {
-                            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                DynamicTopHeader(state = state, vm = vm)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = if (isCompactLandscape) 6.dp else 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(modifier = Modifier.widthIn(max = maxHeaderWidth).fillMaxWidth()) {
+                                    DynamicTopHeader(
+                                        state = state,
+                                        vm = vm,
+                                        compactLandscape = isCompactLandscape
+                                    )
+                                }
                             }
                             HorizontalDivider(color = p.border)
                         }
@@ -150,176 +187,98 @@ fun MudzakarohAppRoot(
                 },
                 bottomBar = {
                     Surface(color = p.bgCard) {
-                        Column {
-                            val audioState = state.audioPlayerState
-                            val showMiniPlayer = run {
-                                val track = audioState.track
-                                if (track == null || audioState.status == id.imamsyatiby.mudzakaroh.model.AudioPlaybackStatus.IDLE) {
-                                    false
-                                } else if (state.screen == AppScreen.READER) {
-                                    val curU = state.booksData[state.currentBookId]?.units?.get(state.currentUnitId)
-                                    val curP = curU?.pages?.getOrNull(state.currentPageIdx) ?: curU?.pages?.firstOrNull()
-                                    if (curU != null && curP != null) {
-                                        val (aIdx, _) = vm.resolveActiveSubtopicInfo(curU, curP.bookPage, state.selectedSubtopicIdx)
-                                        !(aIdx >= 0 && vm.subtopicAudioKey(state.currentBookId, curU.unitId, aIdx) == track.audioKey)
-                                    } else {
-                                        true
-                                    }
-                                } else {
-                                    true
-                                }
-                            }
-                            if (showMiniPlayer && audioState.track != null) {
-                                val track = audioState.track
-                                val isPlaying = audioState.status == id.imamsyatiby.mudzakaroh.model.AudioPlaybackStatus.PLAYING
-                                val isLoading = audioState.status == id.imamsyatiby.mudzakaroh.model.AudioPlaybackStatus.LOADING
-                                val progress = if (audioState.durationMs > 0L) {
-                                    (audioState.currentPositionMs.toFloat() / audioState.durationMs.toFloat()).coerceIn(0f, 1f)
-                                } else {
-                                    0f
-                                }
+                        Column(modifier = if (useNavigationRail) Modifier.navigationBarsPadding() else Modifier) {
+                            MiniAudioPlayerDock(state = state, vm = vm, maxWidth = maxHeaderWidth)
+                            if (!useNavigationRail) {
                                 HorizontalDivider(color = p.border)
-                                LinearProgressIndicator(
-                                    progress = { progress },
-                                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                                    color = p.accent,
-                                    trackColor = p.bgApp
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(p.bgCard)
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                NavigationBar(
+                                    containerColor = p.bgCard,
+                                    tonalElevation = 0.dp
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(androidx.compose.foundation.shape.CircleShape)
-                                            .background(p.accent)
-                                            .clickable { vm.toggleActiveAudioPlayPause() },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isLoading) {
-                                            CircularProgressIndicator(
-                                                color = Color.White,
-                                                strokeWidth = 2.dp,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        } else {
-                                            Icon(
-                                                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                                contentDescription = if (isPlaying) "Jeda" else "Putar",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { vm.jumpToActiveAudioSubtopic() }
-                                    ) {
-                                        Text(
-                                            track.subtopicTitleId,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = p.textMain,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                    NavigationBarItem(
+                                        selected = primarySelected,
+                                        onClick = onPrimaryNavClick,
+                                        icon = { Icon(Icons.Rounded.MenuBook, contentDescription = primaryLabel) },
+                                        label = { Text(primaryLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = p.accentText,
+                                            selectedTextColor = p.accentText,
+                                            indicatorColor = p.accentSoft,
+                                            unselectedIconColor = p.textLight,
+                                            unselectedTextColor = p.textLight
                                         )
-                                        val timeTxt = if (audioState.durationMs > 0L) {
-                                            "${vm.formatAudioTimeMs(audioState.currentPositionMs)} / ${vm.formatAudioTimeMs(audioState.durationMs)}"
-                                        } else {
-                                            vm.formatAudioTimeMs(audioState.currentPositionMs)
-                                        }
-                                        Text(
-                                            "Unit ${track.unitNumber} • hlm. ${track.bookPage} • $timeTxt",
-                                            fontSize = 10.sp,
-                                            color = p.textMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                    )
+                                    NavigationBarItem(
+                                        selected = state.screen == AppScreen.PROGRESS,
+                                        onClick = { vm.switchScreen(AppScreen.PROGRESS) },
+                                        icon = { Icon(Icons.Rounded.BarChart, contentDescription = "Progres") },
+                                        label = { Text("Progres", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = p.accentText,
+                                            selectedTextColor = p.accentText,
+                                            indicatorColor = p.accentSoft,
+                                            unselectedIconColor = p.textLight,
+                                            unselectedTextColor = p.textLight
                                         )
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = p.bgApp,
-                                        border = BorderStroke(1.dp, p.border),
-                                        modifier = Modifier.clickable { vm.cycleAudioSpeed() }
-                                    ) {
-                                        val spd = audioState.playbackSpeed
-                                        val spdLabel = if (spd == 1.0f) "1x" else "${spd}x"
-                                        Text(
-                                            spdLabel,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = p.textMain,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { vm.stopAudio() },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = p.textLight, modifier = Modifier.size(16.dp))
-                                    }
+                                    )
                                 }
-                            }
-                            HorizontalDivider(color = p.border)
-                            NavigationBar(
-                                containerColor = p.bgCard,
-                                tonalElevation = 0.dp
-                            ) {
-                                val primarySelected = state.screen != AppScreen.PROGRESS
-                                val primaryLabel = if (state.screen == AppScreen.LIBRARY) "Perpustakaan" else "Daftar Isi"
-                                NavigationBarItem(
-                                    selected = primarySelected,
-                                    onClick = {
-                                        when (state.screen) {
-                                            AppScreen.READER, AppScreen.QUIZ -> vm.switchScreen(AppScreen.TOC)
-                                            AppScreen.PROGRESS -> vm.switchScreen(
-                                                if (state.booksData.containsKey(state.currentBookId)) AppScreen.TOC else AppScreen.LIBRARY
-                                            )
-                                            else -> vm.switchScreen(AppScreen.LIBRARY)
-                                        }
-                                    },
-                                    icon = { Icon(Icons.Rounded.MenuBook, contentDescription = primaryLabel) },
-                                    label = { Text(primaryLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = p.accentText,
-                                        selectedTextColor = p.accentText,
-                                        indicatorColor = p.accentSoft,
-                                        unselectedIconColor = p.textLight,
-                                        unselectedTextColor = p.textLight
-                                    )
-                                )
-                                NavigationBarItem(
-                                    selected = state.screen == AppScreen.PROGRESS,
-                                    onClick = { vm.switchScreen(AppScreen.PROGRESS) },
-                                    icon = { Icon(Icons.Rounded.BarChart, contentDescription = "Progres") },
-                                    label = { Text("Progres", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = p.accentText,
-                                        selectedTextColor = p.accentText,
-                                        indicatorColor = p.accentSoft,
-                                        unselectedIconColor = p.textLight,
-                                        unselectedTextColor = p.textLight
-                                    )
-                                )
                             }
                         }
                     }
                 }
             ) { innerPadding ->
-                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                    Crossfade(targetState = state.screen, label = "screen_crossfade") { screen ->
-                        when (screen) {
-                            AppScreen.LIBRARY -> LibraryScreen(state = state, vm = vm)
-                            AppScreen.TOC -> TocScreen(state = state, vm = vm)
-                            AppScreen.READER -> ReaderScreen(state = state, vm = vm)
-                            AppScreen.QUIZ -> QuizScreen(state = state, vm = vm)
-                            AppScreen.PROGRESS -> ProgressScreen(state = state, vm = vm)
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (useNavigationRail) {
+                        NavigationRail(
+                            containerColor = p.bgCard,
+                            modifier = Modifier.fillMaxHeight()
+                        ) {
+                            Spacer(Modifier.weight(1f))
+                            NavigationRailItem(
+                                selected = primarySelected,
+                                onClick = onPrimaryNavClick,
+                                icon = { Icon(Icons.Rounded.MenuBook, contentDescription = primaryLabel) },
+                                label = { Text(primaryLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = p.accentText,
+                                    selectedTextColor = p.accentText,
+                                    indicatorColor = p.accentSoft,
+                                    unselectedIconColor = p.textLight,
+                                    unselectedTextColor = p.textLight
+                                )
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            NavigationRailItem(
+                                selected = state.screen == AppScreen.PROGRESS,
+                                onClick = { vm.switchScreen(AppScreen.PROGRESS) },
+                                icon = { Icon(Icons.Rounded.BarChart, contentDescription = "Progres") },
+                                label = { Text("Progres", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = p.accentText,
+                                    selectedTextColor = p.accentText,
+                                    indicatorColor = p.accentSoft,
+                                    unselectedIconColor = p.textLight,
+                                    unselectedTextColor = p.textLight
+                                )
+                            )
+                            Spacer(Modifier.weight(1f))
+                        }
+                        VerticalDivider(color = p.border)
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        Crossfade(targetState = state.screen, label = "screen_crossfade") { screen ->
+                            when (screen) {
+                                AppScreen.LIBRARY -> LibraryScreen(state = state, vm = vm)
+                                AppScreen.TOC -> TocScreen(state = state, vm = vm)
+                                AppScreen.READER -> ReaderScreen(state = state, vm = vm)
+                                AppScreen.QUIZ -> QuizScreen(state = state, vm = vm)
+                                AppScreen.PROGRESS -> ProgressScreen(state = state, vm = vm)
+                            }
                         }
                     }
                 }
@@ -338,25 +297,165 @@ fun MudzakarohAppRoot(
 }
 
 @Composable
+private fun MiniAudioPlayerDock(
+    state: MainUiState,
+    vm: MainViewModel,
+    maxWidth: androidx.compose.ui.unit.Dp
+) {
+    val p = LocalEditorialPalette.current
+    val audioState = state.audioPlayerState
+    val showMiniPlayer = run {
+        val track = audioState.track
+        if (track == null || audioState.status == AudioPlaybackStatus.IDLE) {
+            false
+        } else if (state.screen == AppScreen.READER) {
+            val curU = state.booksData[state.currentBookId]?.units?.get(state.currentUnitId)
+            val curP = curU?.pages?.getOrNull(state.currentPageIdx) ?: curU?.pages?.firstOrNull()
+            if (curU != null && curP != null) {
+                val (aIdx, _) = vm.resolveActiveSubtopicInfo(curU, curP.bookPage, state.selectedSubtopicIdx)
+                !(aIdx >= 0 && vm.subtopicAudioKey(state.currentBookId, curU.unitId, aIdx) == track.audioKey)
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    }
+
+    if (showMiniPlayer && audioState.track != null) {
+        val track = audioState.track
+        val isPlaying = audioState.status == AudioPlaybackStatus.PLAYING
+        val isLoading = audioState.status == AudioPlaybackStatus.LOADING
+        val progress = if (audioState.durationMs > 0L) {
+            (audioState.currentPositionMs.toFloat() / audioState.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        HorizontalDivider(color = p.border)
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = p.accent,
+            trackColor = p.bgApp
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(p.bgCard),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = maxWidth)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(p.accent)
+                        .clickable { vm.toggleActiveAudioPlayPause() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Jeda" else "Putar",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { vm.jumpToActiveAudioSubtopic() }
+                ) {
+                    Text(
+                        track.subtopicTitleId,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val timeTxt = if (audioState.durationMs > 0L) {
+                        "${vm.formatAudioTimeMs(audioState.currentPositionMs)} / ${vm.formatAudioTimeMs(audioState.durationMs)}"
+                    } else {
+                        vm.formatAudioTimeMs(audioState.currentPositionMs)
+                    }
+                    Text(
+                        "Unit ${track.unitNumber} • hlm. ${track.bookPage} • $timeTxt",
+                        fontSize = 11.sp,
+                        color = p.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = p.bgApp,
+                    border = BorderStroke(1.dp, p.border),
+                    modifier = Modifier.clickable { vm.cycleAudioSpeed() }
+                ) {
+                    val spd = audioState.playbackSpeed
+                    val spdLabel = if (spd == 1.0f) "1x" else "${spd}x"
+                    Text(
+                        spdLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textMain,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { vm.stopAudio() },
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = p.textLight, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun DynamicTopHeader(
     state: MainUiState,
-    vm: MainViewModel
+    vm: MainViewModel,
+    compactLandscape: Boolean
 ) {
     val p = LocalEditorialPalette.current
     val isAdmin = state.currentUser?.isAdmin == true
 
     when (state.screen) {
         AppScreen.LIBRARY -> {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (isAdmin) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 4.dp else 6.dp)) {
+                if (isAdmin && !compactLandscape) {
                     AdminBanner(onLogoutAdmin = { vm.logoutSuperAdmin() })
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("PERPUSTAKAAN DIGITAL", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                    Text(
+                        "PERPUSTAKAAN DIGITAL",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.gold,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
@@ -365,12 +464,12 @@ private fun DynamicTopHeader(
                             modifier = Modifier.clickable { vm.checkForAppUpdate(silent = false) }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "Cek Update", tint = p.accentText, modifier = Modifier.size(13.dp))
-                                Text("Update", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Cek Update", tint = p.accentText, modifier = Modifier.size(14.dp))
+                                Text("Update", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
                             }
                         }
                         if (state.currentUser?.canAdmin == true && !isAdmin) {
@@ -380,7 +479,7 @@ private fun DynamicTopHeader(
                                 border = BorderStroke(1.dp, p.border),
                                 modifier = Modifier.clickable { vm.openAdminModal() }
                             ) {
-                                Icon(Icons.Outlined.Shield, contentDescription = "Super Admin", tint = p.textMuted, modifier = Modifier.padding(5.dp).size(15.dp))
+                                Icon(Icons.Outlined.Shield, contentDescription = "Super Admin", tint = p.textMuted, modifier = Modifier.padding(7.dp).size(16.dp))
                             }
                         }
                         ThemeSwitcherPill(current = state.appTheme, onSelect = { vm.setTheme(it) })
@@ -417,18 +516,20 @@ private fun DynamicTopHeader(
                         )
                     }
                 }
-                Text(
-                    text = "Ahlan, ${state.currentUser?.name ?: "Pelajar"} • ${state.currentUser?.classCode ?: ""}",
-                    fontSize = 11.sp,
-                    color = p.textMuted
-                )
+                if (!compactLandscape) {
+                    Text(
+                        text = "Ahlan, ${state.currentUser?.name ?: "Pelajar"} • ${state.currentUser?.classCode ?: ""}",
+                        fontSize = 11.sp,
+                        color = p.textMuted
+                    )
+                }
             }
         }
 
         AppScreen.TOC -> {
             val bm = state.catalog?.books?.find { it.bookId == state.currentBookId }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (isAdmin) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 4.dp else 6.dp)) {
+                if (isAdmin && !compactLandscape) {
                     AdminBanner(onLogoutAdmin = { vm.logoutSuperAdmin() })
                 }
                 Row(
@@ -439,25 +540,34 @@ private fun DynamicTopHeader(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.clickable { vm.switchScreen(AppScreen.LIBRARY) }
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { vm.switchScreen(AppScreen.LIBRARY) }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = p.accentText, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = p.accentText, modifier = Modifier.size(18.dp))
                         Text("Perpustakaan", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
                     }
                     ThemeSwitcherPill(current = state.appTheme, onSelect = { vm.setTheme(it) })
                 }
-                Text((bm?.category ?: "").uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                if (!compactLandscape) {
+                    Text((bm?.category ?: "").uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.gold)
+                }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Text(
                         bm?.titleAr ?: "",
                         fontFamily = ArabicFonts.Naskh,
-                        fontSize = 17.sp,
+                        fontSize = if (compactLandscape) 15.sp else 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.textMain,
+                        maxLines = if (compactLandscape) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Text(bm?.authorId ?: "", fontSize = 11.sp, color = p.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!compactLandscape) {
+                    Text(bm?.authorId ?: "", fontSize = 11.sp, color = p.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
 
@@ -468,13 +578,13 @@ private fun DynamicTopHeader(
             val isReader = state.screen == AppScreen.READER
             val quizLocked = vm.isQuizLocked(state.currentBookId, unit.unitId)
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 6.dp else 10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { vm.switchScreen(AppScreen.TOC) }, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = { vm.switchScreen(AppScreen.TOC) }, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Daftar Isi", tint = p.textMain)
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -493,17 +603,17 @@ private fun DynamicTopHeader(
                         modifier = Modifier.clickable { vm.toggleUnitComplete(unit.unitId) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 if (done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                                 contentDescription = null,
                                 tint = if (done) Color.White else p.textMuted,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Text(if (done) "Selesai" else "Tandai", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (done) Color.White else p.textMuted)
+                            Text(if (done) "Selesai" else "Tandai", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (done) Color.White else p.textMuted)
                         }
                     }
                 }
@@ -523,11 +633,11 @@ private fun DynamicTopHeader(
                             .clip(RoundedCornerShape(9.dp))
                             .background(if (isReader) p.accent else Color.Transparent)
                             .clickable { vm.switchScreen(AppScreen.READER) }
-                            .padding(vertical = 7.dp),
+                            .padding(vertical = if (compactLandscape) 5.dp else 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = if (isReader) Color.White else p.textMuted, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = if (isReader) Color.White else p.textMuted, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Materi (${unit.pages.size} hlm)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isReader) Color.White else p.textMuted)
                     }
@@ -538,7 +648,7 @@ private fun DynamicTopHeader(
                             .clip(RoundedCornerShape(9.dp))
                             .background(if (!isReader && !quizLocked) p.accent else Color.Transparent)
                             .clickable(enabled = !quizLocked) { vm.openUnitQuiz(unit.unitId) }
-                            .padding(vertical = 7.dp),
+                            .padding(vertical = if (compactLandscape) 5.dp else 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -550,7 +660,7 @@ private fun DynamicTopHeader(
                                 !isReader -> Color.White
                                 else -> p.textMuted
                             },
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(

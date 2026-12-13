@@ -19,11 +19,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.imamsyatiby.mudzakaroh.model.BookMeta
 import id.imamsyatiby.mudzakaroh.model.UpdateStatus
 import id.imamsyatiby.mudzakaroh.ui.components.EditorialCard
 import id.imamsyatiby.mudzakaroh.ui.theme.ArabicFonts
@@ -49,11 +51,18 @@ fun LibraryScreen(
             .joinToString(" ").lowercase().contains(q)
         catMatch && qMatch
     }
+    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bgApp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    LazyColumn(
+        modifier = Modifier
+            .widthIn(max = 1040.dp)
+            .fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -185,7 +194,7 @@ fun LibraryScreen(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (active) Color.White else p.textMuted,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                             )
                         }
                     }
@@ -199,218 +208,254 @@ fun LibraryScreen(
                     Text("Kitab tidak ditemukan.", fontSize = 13.sp, color = p.textMuted, modifier = Modifier.align(Alignment.CenterHorizontally))
                 }
             }
-        } else {
-            items(filteredBooks, key = { it.bookId }) { b ->
-                val bs = vm.getBookStats(b.bookId)
-                val isDl = state.downloadedBooks.contains(b.bookId)
-                val hasDataUpdate = vm.hasBookDataUpdate(b)
-                val isDownloading = state.downloadingBookId == b.bookId
-                val locked = vm.isBookLocked(b.bookId)
-                val isAdminLocked = state.accessConfig.lockedBooks.contains(b.bookId)
-                val bmKajian = state.accessConfig.kajianMarkers[b.bookId]
-
-                EditorialCard(borderColor = if (hasDataUpdate) p.gold.copy(alpha = 0.55f) else p.border) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(p.accentSoft)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(b.category.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.accentText)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(
-                                when {
-                                    hasDataUpdate -> Icons.Rounded.Update
-                                    isDl -> Icons.Rounded.CheckCircle
-                                    else -> Icons.Rounded.CloudDownload
-                                },
-                                contentDescription = null,
-                                tint = if (isDl && !hasDataUpdate) p.accentText else p.gold,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = when {
-                                    hasDataUpdate -> "Update Data • ${b.pkg.sizeKb} KB"
-                                    isDl -> "Tersimpan Offline (${b.pkg.sizeKb} KB)"
-                                    else -> "On-Demand • ${b.pkg.sizeKb} KB"
-                                },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isDl && !hasDataUpdate) p.accentText else p.gold
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                        Text(
-                            text = b.titleAr,
-                            fontFamily = ArabicFonts.Naskh,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.textMain,
-                            lineHeight = 28.sp,
-                            modifier = Modifier.fillMaxWidth()
+        } else if (isTablet) {
+            val bookRows = filteredBooks.chunked(2)
+            items(bookRows, key = { row -> row.joinToString("_") { it.bookId } }) { rowBooks ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    rowBooks.forEach { b ->
+                        LibraryBookCard(
+                            b = b,
+                            state = state,
+                            vm = vm,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    Text(b.titleId, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textMuted)
-                    Spacer(Modifier.height(2.dp))
-                    Text(b.authorId, fontSize = 11.sp, color = p.textLight)
-
-                    if (bmKajian?.planned != null || bmKajian?.completed != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(p.bgApp)
-                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                bmKajian.completed?.let {
-                                    val kal = it.sentenceIndex?.takeIf { idx -> idx >= 1 }?.let { idx -> " • kal. $idx" }.orEmpty()
-                                    Text("🏁 Batas hlm. ${it.bookPage}$kal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
-                                }
-                                bmKajian.planned?.let {
-                                    val kal = it.sentenceIndex?.takeIf { idx -> idx >= 1 }?.let { idx -> " • kal. $idx" }.orEmpty()
-                                    Text("📌 Kajian hlm. ${it.bookPage}$kal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = p.accentSoft,
-                                modifier = Modifier.clickable { vm.shareKajianToWhatsApp(b.bookId) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Share, contentDescription = "Share WA", tint = p.accentText, modifier = Modifier.size(11.dp))
-                                    Text("WA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.accentText)
-                                }
-                            }
-                        }
+                    if (rowBooks.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
+                }
+            }
+        } else {
+            items(filteredBooks, key = { it.bookId }) { b ->
+                LibraryBookCard(b = b, state = state, vm = vm)
+            }
+        }
+    }
+    }
+}
 
-                    Spacer(Modifier.height(10.dp))
+@Composable
+private fun LibraryBookCard(
+    b: BookMeta,
+    state: MainUiState,
+    vm: MainViewModel,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalEditorialPalette.current
+    val bs = vm.getBookStats(b.bookId)
+    val isDl = state.downloadedBooks.contains(b.bookId)
+    val hasDataUpdate = vm.hasBookDataUpdate(b)
+    val isDownloading = state.downloadingBookId == b.bookId
+    val locked = vm.isBookLocked(b.bookId)
+    val isAdminLocked = state.accessConfig.lockedBooks.contains(b.bookId)
+    val bmKajian = state.accessConfig.kajianMarkers[b.bookId]
 
+    EditorialCard(
+        modifier = modifier,
+        borderColor = if (hasDataUpdate) p.gold.copy(alpha = 0.55f) else p.border
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(p.accentSoft)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(b.category.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.accentText)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(
+                    when {
+                        hasDataUpdate -> Icons.Rounded.Update
+                        isDl -> Icons.Rounded.CheckCircle
+                        else -> Icons.Rounded.CloudDownload
+                    },
+                    contentDescription = null,
+                    tint = if (isDl && !hasDataUpdate) p.accentText else p.gold,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = when {
+                        hasDataUpdate -> "Update Data • ${b.pkg.sizeKb} KB"
+                        isDl -> "Tersimpan Offline (${b.pkg.sizeKb} KB)"
+                        else -> "On-Demand • ${b.pkg.sizeKb} KB"
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDl && !hasDataUpdate) p.accentText else p.gold
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Text(
+                text = b.titleAr,
+                fontFamily = ArabicFonts.Naskh,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.textMain,
+                lineHeight = 28.sp,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Text(b.titleId, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textMuted)
+        Spacer(Modifier.height(2.dp))
+        Text(b.authorId, fontSize = 11.sp, color = p.textLight)
+
+        if (bmKajian?.planned != null || bmKajian?.completed != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(p.bgApp)
+                    .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    bmKajian.completed?.let {
+                        val kal = it.sentenceIndex?.takeIf { idx -> idx >= 1 }?.let { idx -> " • kal. $idx" }.orEmpty()
+                        Text("🏁 Batas hlm. ${it.bookPage}$kal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                    }
+                    bmKajian.planned?.let {
+                        val kal = it.sentenceIndex?.takeIf { idx -> idx >= 1 }?.let { idx -> " • kal. $idx" }.orEmpty()
+                        Text("📌 Kajian hlm. ${it.bookPage}$kal", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.accentText)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = p.accentSoft,
+                    modifier = Modifier.clickable { vm.shareKajianToWhatsApp(b.bookId) }
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text("${b.stats.totalModules} Modul • ${b.stats.totalUnits} Unit • ${b.stats.totalPages} hlm", fontSize = 11.sp, color = p.textLight)
-                        Text("${b.stats.totalExercises} Soal", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+                        Icon(Icons.Rounded.Share, contentDescription = "Share WA", tint = p.accentText, modifier = Modifier.size(11.dp))
+                        Text("WA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.accentText)
                     }
+                }
+            }
+        }
 
-                    Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
 
-                    LinearProgressIndicator(
-                        progress = { (bs.completed.toFloat() / bs.totalUnits.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
-                        color = p.accent,
-                        trackColor = p.bgApp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("${b.stats.totalModules} Modul • ${b.stats.totalUnits} Unit • ${b.stats.totalPages} hlm", fontSize = 11.sp, color = p.textLight)
+            Text("${b.stats.totalExercises} Soal", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.gold)
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        LinearProgressIndicator(
+            progress = { (bs.completed.toFloat() / bs.totalUnits.coerceAtLeast(1)).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
+            color = p.accent,
+            trackColor = p.bgApp
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = { vm.openBook(b.bookId) },
+                enabled = !locked && !isDownloading,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = when {
+                        locked -> p.bgSubtle
+                        isDl -> p.accent
+                        else -> p.goldSoft
+                    }
+                ),
+                border = if (!isDl && !locked) BorderStroke(1.dp, p.gold) else null,
+                modifier = Modifier.weight(1f).height(44.dp)
+            ) {
+                when {
+                    locked -> {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = p.textLight, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Kitab Dikunci oleh Admin", fontSize = 12.sp, color = p.textLight)
+                    }
+                    isDownloading -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = p.accent
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Mengunduh (${state.downloadProgress}%)...", fontSize = 12.sp, color = p.textMain, fontWeight = FontWeight.SemiBold)
+                    }
+                    isDl -> {
+                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Buka Kitab (${bs.completed}/${bs.totalUnits} Unit)", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                    else -> {
+                        Icon(Icons.Rounded.Download, contentDescription = null, tint = p.textMain, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Unduh Offline (${b.pkg.sizeKb} KB)", fontSize = 12.sp, color = p.textMain, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            if (hasDataUpdate && !locked && !isDownloading) {
+                OutlinedButton(
+                    onClick = { vm.updateBookData(b.bookId) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = p.goldSoft),
+                    border = BorderStroke(1.dp, p.gold),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = p.textMain, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Update", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                }
+            }
+
+            if (state.currentUser?.isAdmin == true) {
+                OutlinedButton(
+                    onClick = { vm.toggleBookLock(b.bookId) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (isAdminLocked) p.errorBg else p.bgApp
+                    ),
+                    border = BorderStroke(1.dp, if (isAdminLocked) p.errorText.copy(alpha = 0.4f) else p.border),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Icon(
+                        if (isAdminLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                        contentDescription = null,
+                        tint = if (isAdminLocked) p.errorText else p.textMuted,
+                        modifier = Modifier.size(16.dp)
                     )
-
-                    Spacer(Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = { vm.openBook(b.bookId) },
-                            enabled = !locked && !isDownloading,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = when {
-                                    locked -> p.bgSubtle
-                                    isDl -> p.accent
-                                    else -> p.goldSoft
-                                }
-                            ),
-                            border = if (!isDl && !locked) BorderStroke(1.dp, p.gold) else null,
-                            modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            when {
-                                locked -> {
-                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = p.textLight, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Kitab Dikunci oleh Admin", fontSize = 12.sp, color = p.textLight)
-                                }
-                                isDownloading -> {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = p.accent
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Mengunduh (${state.downloadProgress}%)...", fontSize = 12.sp, color = p.textMain, fontWeight = FontWeight.SemiBold)
-                                }
-                                isDl -> {
-                                    Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Buka Kitab (${bs.completed}/${bs.totalUnits} Unit)", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                }
-                                else -> {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, tint = p.textMain, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Unduh Offline (${b.pkg.sizeKb} KB)", fontSize = 12.sp, color = p.textMain, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-
-                        if (hasDataUpdate && !locked && !isDownloading) {
-                            OutlinedButton(
-                                onClick = { vm.updateBookData(b.bookId) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(containerColor = p.goldSoft),
-                                border = BorderStroke(1.dp, p.gold),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.height(44.dp)
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = p.textMain, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Update", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.textMain)
-                            }
-                        }
-
-                        if (state.currentUser?.isAdmin == true) {
-                            OutlinedButton(
-                                onClick = { vm.toggleBookLock(b.bookId) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (isAdminLocked) p.errorBg else p.bgApp
-                                ),
-                                border = BorderStroke(1.dp, if (isAdminLocked) p.errorText.copy(alpha = 0.4f) else p.border),
-                                modifier = Modifier.height(44.dp)
-                            ) {
-                                Icon(
-                                    if (isAdminLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                    contentDescription = null,
-                                    tint = if (isAdminLocked) p.errorText else p.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isAdminLocked) "Terkunci" else "Kunci", fontSize = 11.sp, color = if (isAdminLocked) p.errorText else p.textMuted)
-                            }
-                        }
-                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isAdminLocked) "Terkunci" else "Kunci", fontSize = 11.sp, color = if (isAdminLocked) p.errorText else p.textMuted)
                 }
             }
         }

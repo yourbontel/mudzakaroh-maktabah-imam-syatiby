@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,14 +54,20 @@ fun QuizScreen(
     val nextUid = vm.getNextUnitId(unit.unitId)
     var unitDropdownExpanded by remember { mutableStateOf(false) }
 
-    var editingFlagKey by remember { mutableStateOf<String?>(null) }
-    var draftReason by remember { mutableStateOf(ArabicFormatter.FLAG_REASONS.first()) }
-    var draftNote by remember { mutableStateOf("") }
+    var editingFlagKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftReason by rememberSaveable { mutableStateOf(ArabicFormatter.FLAG_REASONS.first()) }
+    var draftNote by rememberSaveable { mutableStateOf("") }
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bgApp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    LazyColumn(
+        modifier = Modifier
+            .widthIn(max = 820.dp)
+            .fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -174,7 +181,7 @@ fun QuizScreen(
                             }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -190,7 +197,7 @@ fun QuizScreen(
                             modifier = Modifier.clickable { vm.toggleQuestionTranslation(unit.unitId, exIdx) }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -226,11 +233,14 @@ fun QuizScreen(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = p.errorText,
-                            modifier = Modifier.clickable {
-                                editingFlagKey = fk
-                                draftReason = flagObj.reason
-                                draftNote = flagObj.note
-                            }
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    editingFlagKey = fk
+                                    draftReason = flagObj.reason
+                                    draftNote = flagObj.note
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -257,7 +267,7 @@ fun QuizScreen(
                                     border = BorderStroke(1.dp, if (active) p.accent else p.border),
                                     modifier = Modifier.clickable { draftReason = reason }
                                 ) {
-                                    Text(reason, fontSize = 10.sp, color = if (active) Color.White else p.textMuted, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                    Text(reason, fontSize = 10.sp, color = if (active) Color.White else p.textMuted, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                                 }
                             }
                         }
@@ -444,7 +454,10 @@ fun QuizScreen(
                                     "Terjemahkan",
                                     fontSize = 11.sp,
                                     color = p.textMuted,
-                                    modifier = Modifier.clickable { vm.toggleQuestionTranslation(unit.unitId, exIdx) }
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { vm.toggleQuestionTranslation(unit.unitId, exIdx) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -493,7 +506,7 @@ fun QuizScreen(
                             OutlinedButton(
                                 onClick = { vm.resetUnitQuiz(unit.unitId) },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).height(44.dp)
                             ) {
                                 Text("Ulangi Latihan", fontSize = 12.sp, color = p.textMain)
                             }
@@ -502,7 +515,7 @@ fun QuizScreen(
                                     onClick = { vm.openUnitReader(nextUid, 0) },
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = p.accent),
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).height(44.dp)
                                 ) {
                                     Text("Lanjut Unit ${unit.unitNumber + 1}", fontSize = 12.sp, color = Color.White)
                                 }
@@ -512,5 +525,6 @@ fun QuizScreen(
                 }
             }
         }
+    }
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,31 +48,37 @@ fun LoginScreen(
     onLoginAdmin: (String) -> Unit
 ) {
     val p = LocalEditorialPalette.current
-    var isStudentTab by remember { mutableStateOf(true) }
-    var isRegisterMode by remember { mutableStateOf(false) }
+    var isStudentTab by rememberSaveable { mutableStateOf(true) }
+    var isRegisterMode by rememberSaveable { mutableStateOf(false) }
 
-    var loginUser by remember { mutableStateOf("") }
-    var loginPass by remember { mutableStateOf("") }
-    var regName by remember { mutableStateOf("") }
-    var regUser by remember { mutableStateOf("") }
-    var regClass by remember { mutableStateOf("") }
-    var regPass by remember { mutableStateOf("") }
-    var adminPin by remember { mutableStateOf("") }
+    var loginUser by rememberSaveable { mutableStateOf("") }
+    var loginPass by rememberSaveable { mutableStateOf("") }
+    var regName by rememberSaveable { mutableStateOf("") }
+    var regUser by rememberSaveable { mutableStateOf("") }
+    var regClass by rememberSaveable { mutableStateOf("") }
+    var regPass by rememberSaveable { mutableStateOf("") }
+    var adminPin by rememberSaveable { mutableStateOf("") }
 
     val totalBooks = state.catalog?.books?.size ?: 0
     val totalUnits = state.catalog?.books?.sumOf { it.stats.totalUnits } ?: 0
     val totalEx = state.catalog?.books?.sumOf { it.stats.totalExercises } ?: 0
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(p.bgApp)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .background(p.bgApp),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -301,5 +308,6 @@ fun LoginScreen(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
+        }
     }
 }

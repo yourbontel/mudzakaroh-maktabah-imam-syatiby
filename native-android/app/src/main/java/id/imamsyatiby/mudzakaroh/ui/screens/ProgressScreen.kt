@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,15 +47,16 @@ fun ProgressScreen(
     val myScore = vm.buildScoreSummary()
     val readPct = ((g.completed * 100f) / g.totalUnits.coerceAtLeast(1)).toInt()
     val accPct = if (g.answered > 0) (g.correct * 100) / g.answered else 0
-    var confirmReset by remember { mutableStateOf(false) }
-    var expandedLbUser by remember { mutableStateOf<String?>(null) }
-    var adminUserSearch by remember { mutableStateOf("") }
-    var resetTargetUser by remember { mutableStateOf<AdminManagedUser?>(null) }
-    var resetPassInput by remember { mutableStateOf("") }
-    var resetPassError by remember { mutableStateOf("") }
-    var showBulkAudioDialog by remember { mutableStateOf(false) }
-    var bulkAudioJsonInput by remember { mutableStateOf("") }
-    var bulkAudioError by remember { mutableStateOf("") }
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
+    var expandedLbUser by rememberSaveable { mutableStateOf<String?>(null) }
+    var adminUserSearch by rememberSaveable { mutableStateOf("") }
+    var resetTargetUserId by rememberSaveable { mutableStateOf<Int?>(null) }
+    val resetTargetUser: AdminManagedUser? = state.adminUsers.find { it.id == resetTargetUserId }
+    var resetPassInput by rememberSaveable { mutableStateOf("") }
+    var resetPassError by rememberSaveable { mutableStateOf("") }
+    var showBulkAudioDialog by rememberSaveable { mutableStateOf(false) }
+    var bulkAudioJsonInput by rememberSaveable { mutableStateOf("") }
+    var bulkAudioError by rememberSaveable { mutableStateOf("") }
 
     fun copyToClipboard(label: String, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -69,10 +71,16 @@ fun ProgressScreen(
         else -> state.syncMessage.ifBlank { "Mode Offline (tersimpan lokal)" }
     }
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bgApp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    LazyColumn(
+        modifier = Modifier
+            .widthIn(max = 1040.dp)
+            .fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -124,8 +132,8 @@ fun ProgressScreen(
                         if (state.currentUser?.isAdmin == true) {
                             OutlinedButton(
                                 onClick = { vm.logoutSuperAdmin() },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(30.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(36.dp)
                             ) {
                                 Text("Mode Santri", fontSize = 11.sp, color = p.textMain)
                             }
@@ -133,16 +141,16 @@ fun ProgressScreen(
                             Button(
                                 onClick = { vm.openAdminModal() },
                                 colors = ButtonDefaults.buttonColors(containerColor = p.accent),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(30.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(36.dp)
                             ) {
                                 Text("Super Admin", fontSize = 11.sp, color = Color.White)
                             }
                         }
                         OutlinedButton(
                             onClick = { vm.logoutAccount() },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            modifier = Modifier.height(30.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
                         ) {
                             Text("Keluar", fontSize = 11.sp, color = p.errorText)
                         }
@@ -172,8 +180,8 @@ fun ProgressScreen(
                     OutlinedButton(
                         onClick = { vm.syncProgressNow(forcePull = true) },
                         enabled = state.syncStatus != SyncStatus.SYNCING,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.height(28.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp)
                     ) {
                         Text(if (state.syncStatus == SyncStatus.SYNCING) "Menyimpan..." else "Sinkronkan", fontSize = 11.sp, color = p.textMain)
                     }
@@ -270,7 +278,7 @@ fun ProgressScreen(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = p.textMain,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -329,7 +337,7 @@ fun ProgressScreen(
                                         Spacer(Modifier.width(8.dp))
                                         OutlinedButton(
                                             onClick = {
-                                                resetTargetUser = u
+                                                resetTargetUserId = u.id
                                                 resetPassInput = ""
                                                 resetPassError = ""
                                                 vm.clearResetPasswordMessage()
@@ -337,7 +345,7 @@ fun ProgressScreen(
                                             colors = ButtonDefaults.outlinedButtonColors(containerColor = p.goldSoft),
                                             border = BorderStroke(1.dp, p.gold.copy(alpha = 0.35f)),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier.height(30.dp)
+                                            modifier = Modifier.height(36.dp)
                                         ) {
                                             Icon(Icons.Rounded.Key, contentDescription = null, tint = p.gold, modifier = Modifier.size(13.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -402,16 +410,27 @@ fun ProgressScreen(
                                 fontSize = 11.sp,
                                 color = p.textLight
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (isDl) {
-                                    Text("Hapus Cache", fontSize = 11.sp, color = p.textLight, modifier = Modifier.clickable { vm.removeOfflineBook(b.bookId) })
+                                    Text(
+                                        "Hapus Cache",
+                                        fontSize = 11.sp,
+                                        color = p.textLight,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { vm.removeOfflineBook(b.bookId) }
+                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    )
                                 }
                                 Text(
                                     if (isDl) "Buka →" else "Unduh →",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = p.accentText,
-                                    modifier = Modifier.clickable { vm.openBook(b.bookId) }
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { vm.openBook(b.bookId) }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
                                 )
                             }
                         }
@@ -467,7 +486,7 @@ fun ProgressScreen(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = p.textMain,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -488,7 +507,7 @@ fun ProgressScreen(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (allActive) Color.White else p.textMuted,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
                     state.catalog?.books.orEmpty().forEach { b ->
@@ -504,7 +523,7 @@ fun ProgressScreen(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (active) Color.White else p.textMuted,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
                     }
@@ -661,9 +680,26 @@ fun ProgressScreen(
                                 Text("${it.category} • Unit ${it.unitNumber} (hlm. ${it.bookPage})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
                                 Text(it.unitTitle, fontSize = 11.sp, color = p.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Lanjut →", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.accentText, modifier = Modifier.clickable { vm.openBookmark(it) })
-                                Text("Hapus", fontSize = 11.sp, color = p.textLight, modifier = Modifier.clickable { vm.removeBookmark(bk) })
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Lanjut →",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.accentText,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { vm.openBookmark(it) }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                                Text(
+                                    "Hapus",
+                                    fontSize = 11.sp,
+                                    color = p.textLight,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { vm.removeBookmark(bk) }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
                             }
                         }
                     }
@@ -688,7 +724,7 @@ fun ProgressScreen(
                             color = p.accentSoft,
                             modifier = Modifier.clickable { copyToClipboard("Laporan Soal", vm.buildFlaggedReportText()) }
                         ) {
-                            Text("Salin Laporan", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.accentText, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            Text("Salin Laporan", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.accentText, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                         }
                     }
                 }
@@ -705,17 +741,34 @@ fun ProgressScreen(
                         val bm = state.catalog?.books?.find { b -> b.bookId == it.bookId }
                         val u = state.booksData[it.bookId]?.units?.get(it.unitId)
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "${bm?.category ?: ""} • ${if (u != null) "Unit ${u.unitNumber}" else it.unitId} • Soal #${it.exIdx + 1}",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = p.textMain
                                 )
-                                Text("Hapus", fontSize = 11.sp, color = p.textLight, modifier = Modifier.clickable { vm.removeQuestionFlag(fk) })
+                                Text(
+                                    "Hapus",
+                                    fontSize = 11.sp,
+                                    color = p.textLight,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { vm.removeQuestionFlag(fk) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
                             }
                             Text("${it.reason}${if (it.note.isNotBlank()) " — ${it.note}" else ""}", fontSize = 12.sp, color = p.errorText)
-                            Text("Buka Soal →", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.accentText, modifier = Modifier.clickable { vm.jumpToFlaggedQuestion(it) })
+                            Text(
+                                "Buka Soal →",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.accentText,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { vm.jumpToFlaggedQuestion(it) }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
                         }
                     }
                 }
@@ -864,7 +917,7 @@ fun ProgressScreen(
                                 onClick = { vm.checkForAppUpdate(silent = false) },
                                 enabled = state.updateStatus != UpdateStatus.CHECKING,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.height(32.dp)
+                                modifier = Modifier.height(38.dp)
                             ) {
                                 Text(if (state.updateStatus == UpdateStatus.CHECKING) "Mengecek..." else "Cek Update", fontSize = 11.sp, color = p.textMain)
                             }
@@ -916,11 +969,12 @@ fun ProgressScreen(
             )
         }
     }
+    }
 
     if (state.showChangeAdminPinDialog) {
-        var curPin by remember { mutableStateOf("") }
-        var newPin by remember { mutableStateOf("") }
-        var confPin by remember { mutableStateOf("") }
+        var curPin by rememberSaveable { mutableStateOf("") }
+        var newPin by rememberSaveable { mutableStateOf("") }
+        var confPin by rememberSaveable { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { if (!state.changePinLoading) vm.closeChangeAdminPinDialog() },
@@ -989,7 +1043,7 @@ fun ProgressScreen(
 
     resetTargetUser?.let { target ->
         AlertDialog(
-            onDismissRequest = { if (!state.resetPasswordLoading) resetTargetUser = null },
+            onDismissRequest = { if (!state.resetPasswordLoading) resetTargetUserId = null },
             containerColor = p.bgCard,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1022,7 +1076,7 @@ fun ProgressScreen(
                     onClick = {
                         vm.resetStudentPassword(target, resetPassInput) { ok, msg ->
                             if (ok) {
-                                resetTargetUser = null
+                                resetTargetUserId = null
                                 resetPassInput = ""
                                 resetPassError = ""
                             } else {
@@ -1038,7 +1092,7 @@ fun ProgressScreen(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { resetTargetUser = null },
+                    onClick = { resetTargetUserId = null },
                     enabled = !state.resetPasswordLoading
                 ) {
                     Text("Batal", color = p.textMuted)

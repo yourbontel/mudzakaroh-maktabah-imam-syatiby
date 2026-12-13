@@ -58,14 +58,14 @@ export function renderQuiz(): string {
             }
           }
           return `
-            <button data-action="answer-quiz" data-unit-id="${unitIdEsc}" data-ex-idx="${exIdx}" data-opt-idx="${optIdx}" ${isAnswered ? 'disabled' : ''} class="w-full text-right p-3 rounded-xl border transition-colors ${cls}">
-              <div class="flex items-start gap-2.5" dir="rtl">
-                <span class="w-6 h-6 rounded-full border text-xs font-bold font-arabic flex items-center justify-center shrink-0 mt-0.5 ${badgeCls}">${escapeHtml(ARABIC_LETTERS[optIdx] || optIdx + 1)}</span>
+            <button data-action="answer-quiz" data-unit-id="${unitIdEsc}" data-ex-idx="${exIdx}" data-opt-idx="${optIdx}" ${isAnswered ? 'disabled' : ''} class="w-full min-h-[48px] text-right p-3.5 rounded-xl border transition-colors ${cls}">
+              <div class="flex items-start gap-3" dir="rtl">
+                <span class="w-7 h-7 rounded-full border text-xs font-bold font-arabic flex items-center justify-center shrink-0 mt-0.5 ${badgeCls}">${escapeHtml(ARABIC_LETTERS[optIdx] || optIdx + 1)}</span>
                 <div class="flex-1 min-w-0">
-                  <p class="font-arabic text-[15px] font-medium leading-relaxed">${escapeHtml(optAr)}</p>
+                  <p class="font-arabic text-[15px] sm:text-base font-medium leading-relaxed">${escapeHtml(optAr)}</p>
                   ${
                     showTrans
-                      ? `<p class="text-xs text-inkMuted mt-1 pt-1 border-t border-hairline/70 text-left" dir="ltr">${escapeHtml(ex.options_id[optIdx])}</p>`
+                      ? `<p class="text-xs text-inkMuted mt-1.5 pt-1.5 border-t border-hairline/70 text-left" dir="ltr">${escapeHtml(ex.options_id[optIdx])}</p>`
                       : ''
                   }
                 </div>
@@ -81,11 +81,11 @@ export function renderQuiz(): string {
       const isEditingFlag = state.openFlagKey === fk;
 
       return `
-        <div class="bg-paper border ${flagObj ? 'border-[#B91C1C]/45' : 'border-hairline'} rounded-2xl p-4 space-y-3">
-          <div class="flex items-center justify-between gap-1.5">
-            <span class="text-[11px] font-semibold text-emeraldDeep font-arabic shrink-0" dir="rtl">السؤال ${escapeHtml(toArabicDigits(exIdx + 1))} من ${escapeHtml(toArabicDigits(u.exercises.length))}</span>
-            <div class="flex items-center gap-1.5">
-              <button data-action="toggle-flag-editor" data-book-id="${curBookEsc}" data-unit-id="${unitIdEsc}" data-ex-id="${exIdEsc}" title="Tandai masalah soal" class="px-2 py-1 rounded-full border text-[11px] font-medium flex items-center gap-1 transition-colors ${
+        <div class="bg-paper border ${flagObj ? 'border-[#B91C1C]/45' : 'border-hairline'} rounded-2xl p-4 sm:p-5 space-y-3.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-xs font-semibold text-emeraldDeep font-arabic shrink-0" dir="rtl">السؤال ${escapeHtml(toArabicDigits(exIdx + 1))} من ${escapeHtml(toArabicDigits(u.exercises.length))}</span>
+            <div class="flex items-center gap-2">
+              <button data-action="toggle-flag-editor" data-book-id="${curBookEsc}" data-unit-id="${unitIdEsc}" data-ex-id="${exIdEsc}" title="Tandai masalah soal" class="min-h-[36px] px-3 py-1.5 rounded-full border text-xs font-medium flex items-center gap-1.5 transition-colors ${
                 flagObj
                   ? 'bg-[#FEF2F2] border-[#B91C1C]/40 text-[#B91C1C]'
                   : 'bg-ivory border-hairline text-inkMuted hover:text-ink'
@@ -93,10 +93,10 @@ export function renderQuiz(): string {
                 <i data-lucide="flag" class="w-3.5 h-3.5"></i>
                 <span>${flagObj ? 'Ditandai' : 'Tandai'}</span>
               </button>
-              <button data-action="toggle-question-translation" data-unit-id="${unitIdEsc}" data-ex-idx="${exIdx}" class="px-2.5 py-1 rounded-full border text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
+              <button data-action="toggle-question-translation" data-unit-id="${unitIdEsc}" data-ex-idx="${exIdx}" class="min-h-[36px] px-3 py-1.5 rounded-full border text-xs font-medium flex items-center gap-1.5 transition-colors ${
                 showTrans
                   ? 'bg-goldSoft border-goldMuted text-ink'
-                  : 'bg-ivory border-hairline text-inkMuted'
+                  : 'bg-ivory border-hairline text-inkMuted hover:text-ink'
               }">
                 <i data-lucide="languages" class="w-3.5 h-3.5 text-goldMuted"></i>
                 <span>${showTrans ? 'Tutup Terjemah' : 'ترجمة • Terjemah'}</span>
@@ -106,11 +106,11 @@ export function renderQuiz(): string {
           ${
             flagObj && !isEditingFlag
               ? `
-            <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#FEF2F2] border border-[#B91C1C]/25 text-[11px] text-[#B91C1C]">
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FEF2F2] border border-[#B91C1C]/25 text-xs text-[#B91C1C]">
               <span class="truncate"><strong>Ditandai:</strong> ${escapeHtml(flagObj.reason)}${
                 flagObj.note ? ' — ' + escapeHtml(flagObj.note) : ''
               }</span>
-              <button data-action="toggle-flag-editor" data-book-id="${curBookEsc}" data-unit-id="${unitIdEsc}" data-ex-id="${exIdEsc}" class="shrink-0 underline font-semibold">Ubah</button>
+              <button data-action="toggle-flag-editor" data-book-id="${curBookEsc}" data-unit-id="${unitIdEsc}" data-ex-id="${exIdEsc}" class="shrink-0 min-h-[32px] px-2 underline font-semibold">Ubah</button>
             </div>
           `
               : ''
@@ -118,44 +118,44 @@ export function renderQuiz(): string {
           ${
             isEditingFlag
               ? `
-            <div class="rounded-xl p-3 bg-ivory/70 border border-hairline space-y-2.5">
-              <p class="text-[11px] font-semibold text-ink">Tandai Masalah / Kesalahan Soal</p>
-              <div class="flex flex-wrap gap-1.5">
+            <div class="rounded-xl p-3.5 bg-ivory/70 border border-hairline space-y-3">
+              <p class="text-xs font-semibold text-ink">Tandai Masalah / Kesalahan Soal</p>
+              <div class="flex flex-wrap gap-2">
                 ${FLAG_REASONS.map(
                   (r) => `
-                  <button data-action="set-draft-flag-reason" data-reason="${escapeHtml(r)}" class="px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${
+                  <button data-action="set-draft-flag-reason" data-reason="${escapeHtml(r)}" class="min-h-[34px] px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
                     state.draftFlagReason === r
                       ? 'bg-emeraldDeep text-white border-emeraldDeep'
-                      : 'bg-paper text-inkMuted border-hairline'
+                      : 'bg-paper text-inkMuted border-hairline hover:text-ink'
                   }">${escapeHtml(r)}</button>
                 `
                 ).join('')}
               </div>
-              <input type="text" value="${escapeHtml(state.draftFlagNote)}" data-input-action="draft-flag-note" placeholder="Catatan perbaikan (opsional)..." class="w-full px-3 py-2 rounded-lg border border-hairline text-xs focus:outline-none" />
+              <input type="text" value="${escapeHtml(state.draftFlagNote)}" data-input-action="draft-flag-note" placeholder="Catatan perbaikan (opsional)..." class="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-hairline text-sm focus:outline-none focus:border-emeraldDeep" />
               <div class="flex items-center gap-2">
-                <button data-action="save-question-flag" data-book-id="${curBookEsc}" data-unit-id="${unitIdEsc}" data-ex-id="${exIdEsc}" data-ex-idx="${exIdx}" class="flex-1 py-1.5 px-3 rounded-lg bg-emeraldDeep text-white text-xs font-semibold">Simpan Tanda</button>
+                <button data-action="save-question-flag" data-book-id="${curBookEsc}" data-unit-id="${unitIdEsc}" data-ex-id="${exIdEsc}" data-ex-idx="${exIdx}" class="flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emeraldDeep text-white text-xs font-semibold hover:bg-emeraldHover">Simpan Tanda</button>
                 ${
                   flagObj
-                    ? `<button data-action="remove-question-flag" data-key="${fkEsc}" class="py-1.5 px-3 rounded-lg border border-[#B91C1C]/40 text-[#B91C1C] text-xs font-semibold">Hapus</button>`
+                    ? `<button data-action="remove-question-flag" data-key="${fkEsc}" class="min-h-[42px] py-2 px-3.5 rounded-xl border border-[#B91C1C]/40 text-[#B91C1C] text-xs font-semibold">Hapus</button>`
                     : ''
                 }
-                <button data-action="close-flag-editor" class="py-1.5 px-3 rounded-lg border border-hairline text-inkMuted text-xs font-medium">Batal</button>
+                <button data-action="close-flag-editor" class="min-h-[42px] py-2 px-3.5 rounded-xl border border-hairline text-inkMuted text-xs font-medium hover:text-ink">Batal</button>
               </div>
             </div>
           `
               : ''
           }
-          <p class="font-arabic text-[17px] font-semibold text-ink leading-[1.9]" dir="rtl">${escapeHtml(ex.question_ar)}</p>
+          <p class="font-arabic text-[18px] font-semibold text-ink leading-[1.9] text-right" dir="rtl">${escapeHtml(ex.question_ar)}</p>
           ${
             showTrans
-              ? `<div class="bg-goldSoft/60 border border-goldMuted/30 rounded-xl px-3 py-2 text-xs text-ink leading-relaxed"><span class="font-semibold text-goldMuted">Terjemah:</span> ${escapeHtml(ex.question_id)}</div>`
+              ? `<div class="bg-goldSoft/60 border border-goldMuted/30 rounded-xl px-3.5 py-2.5 text-xs sm:text-[13px] text-ink leading-relaxed"><span class="font-semibold text-goldMuted">Terjemah:</span> ${escapeHtml(ex.question_id)}</div>`
               : ''
           }
-          <div class="space-y-2 pt-1">${optionsHtml}</div>
+          <div class="space-y-2.5 pt-1">${optionsHtml}</div>
           ${
             isAnswered
               ? `
-            <div class="rounded-xl p-3 border ${
+            <div class="rounded-xl p-3.5 border ${
               isCorrect ? 'bg-[#ECFDF5] border-[#15803D]/30' : 'bg-[#FEF2F2] border-[#B91C1C]/30'
             }">
               <div class="flex items-center justify-between gap-2 mb-1.5">
@@ -164,11 +164,11 @@ export function renderQuiz(): string {
                 }</span>
                 ${
                   !showTrans
-                    ? `<button data-action="toggle-question-translation" data-unit-id="${unitIdEsc}" data-ex-idx="${exIdx}" class="text-[11px] font-medium underline text-inkMuted">Terjemahkan</button>`
+                    ? `<button data-action="toggle-question-translation" data-unit-id="${unitIdEsc}" data-ex-idx="${exIdx}" class="min-h-[32px] px-2 text-xs font-medium underline text-inkMuted">Terjemahkan</button>`
                     : ''
                 }
               </div>
-              <p class="font-arabic text-[14px] text-ink leading-relaxed" dir="rtl">${escapeHtml(ex.explanation_ar)}</p>
+              <p class="font-arabic text-[15px] text-ink leading-relaxed text-right" dir="rtl">${escapeHtml(ex.explanation_ar)}</p>
               ${
                 showTrans
                   ? `<p class="text-xs text-inkMuted mt-2 pt-2 border-t border-hairline leading-relaxed">${escapeHtml(ex.explanation_id)}</p>`
@@ -184,18 +184,18 @@ export function renderQuiz(): string {
     .join('');
 
   return `
-    <div class="p-4 space-y-3">
-      <div class="bg-paper border border-hairline rounded-2xl p-3 space-y-2.5">
+    <div class="max-w-3xl mx-auto w-full p-4 md:p-6 space-y-3.5">
+      <div class="bg-paper border border-hairline rounded-2xl p-4 space-y-3">
         <div>
-          <label class="block text-[10px] uppercase tracking-wider font-semibold text-inkLight mb-1">Pilih Unit Latihan</label>
-          <select data-change-action="open-unit-quiz" class="w-full px-3 py-2 bg-ivory border border-hairline rounded-xl text-xs font-medium text-ink focus:outline-none">${unitOptions}</select>
+          <label class="block text-[11px] uppercase tracking-wider font-semibold text-inkLight mb-1.5">Pilih Unit Latihan</label>
+          <select data-change-action="open-unit-quiz" class="w-full min-h-[44px] px-3.5 py-2.5 bg-ivory border border-hairline rounded-xl text-sm font-medium text-ink focus:outline-none focus:border-emeraldDeep">${unitOptions}</select>
         </div>
-        <div class="flex items-center justify-between pt-2 border-t border-hairline">
+        <div class="flex items-center justify-between gap-3 pt-2.5 border-t border-hairline">
           <div class="text-xs">
             <span class="font-medium text-ink">Terjemahkan Semua Soal</span>
-            <p class="text-[10px] text-inkLight">Tampilkan Bahasa Indonesia di bawah teks Arab</p>
+            <p class="text-[11px] text-inkLight">Tampilkan Bahasa Indonesia di bawah teks Arab</p>
           </div>
-          <button data-action="toggle-translate-all" class="w-11 h-6 rounded-full transition-colors p-0.5 ${
+          <button data-action="toggle-translate-all" aria-label="Terjemahkan semua soal" class="w-12 h-7 rounded-full transition-colors p-1 shrink-0 ${
             state.translateAllQuiz ? 'bg-emeraldDeep' : 'bg-hairline'
           }">
             <span class="block w-5 h-5 rounded-full bg-white transition-transform ${
@@ -210,15 +210,15 @@ export function renderQuiz(): string {
       ${
         stats.answered === stats.total && stats.total > 0
           ? `
-        <div class="bg-paper border border-emeraldDeep/30 rounded-2xl p-4 text-center space-y-2.5">
+        <div class="bg-paper border border-emeraldDeep/30 rounded-2xl p-5 text-center space-y-3">
           <p class="text-xs font-semibold uppercase tracking-wider text-goldMuted">Evaluasi Unit ${safeInt(u.unit_number)}</p>
           <p class="text-3xl font-bold text-emeraldDeep">Nilai ${Math.round((stats.correct / stats.total) * 100)}</p>
-          <p class="text-xs font-medium text-inkMuted">${safeInt(stats.correct)} / ${safeInt(stats.total)} Jawaban Benar</p>
-          <div class="flex gap-2 pt-1">
-            <button data-action="reset-unit-quiz" data-unit-id="${unitIdEsc}" class="flex-1 py-2 px-3 rounded-xl border border-hairline bg-ivory text-xs font-semibold text-ink">Ulangi Latihan</button>
+          <p class="text-xs sm:text-sm font-medium text-inkMuted">${safeInt(stats.correct)} / ${safeInt(stats.total)} Jawaban Benar</p>
+          <div class="flex gap-2.5 pt-1">
+            <button data-action="reset-unit-quiz" data-unit-id="${unitIdEsc}" class="flex-1 min-h-[44px] py-2.5 px-3.5 rounded-xl border border-hairline bg-ivory text-xs font-semibold text-ink hover:border-emeraldDeep">Ulangi Latihan</button>
             ${
               nextUid
-                ? `<button data-action="open-unit-reader" data-unit-id="${escapeHtml(nextUid)}" data-page-idx="0" class="flex-1 py-2 px-3 rounded-xl bg-emeraldDeep text-white text-xs font-semibold">Lanjut Unit ${safeInt(u.unit_number) + 1}</button>`
+                ? `<button data-action="open-unit-reader" data-unit-id="${escapeHtml(nextUid)}" data-page-idx="0" class="flex-1 min-h-[44px] py-2.5 px-3.5 rounded-xl bg-emeraldDeep text-white text-xs font-semibold hover:bg-emeraldHover">Lanjut Unit ${safeInt(u.unit_number) + 1}</button>`
                 : ''
             }
           </div>

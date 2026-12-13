@@ -11,8 +11,10 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
   height: 100%;
-  background-color: #EFECE4;
+  overflow: hidden;
+  background-color: #F5EFE2;
   color: #1C1917;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
@@ -34,8 +36,8 @@ body {
 }
 
 .android-scroll::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
 }
 
 .android-scroll::-webkit-scrollbar-track {
@@ -47,70 +49,66 @@ body {
   border-radius: 999px;
 }
 
-.stage-wrapper {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 16px 16px;
-  gap: 10px;
-}
-
-.phone-frame {
-  width: 412px;
-  max-width: 100%;
-  height: min(840px, calc(100vh - 64px));
-  border-radius: 38px;
-  border: 9px solid #1C1917;
-  box-shadow: 0 22px 50px -16px rgba(28, 25, 23, 0.28), 0 0 0 1px rgba(28, 25, 23, 0.12);
+/* Full-screen Responsive App Shell (Phone, Tablet, & Desktop) */
+.app-shell {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  transition: width 0.22s ease, height 0.22s ease, border-radius 0.22s ease;
 }
 
-.phone-frame.expanded {
-  width: min(860px, calc(100vw - 32px));
-  height: calc(100vh - 64px);
-  border-radius: 20px;
-  border-width: 4px;
+.app-header {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-bottom: 0.75rem;
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
 }
 
-.desktop-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 412px;
-  max-width: 100%;
-  transition: width 0.22s ease;
+.app-main {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  -webkit-overflow-scrolling: touch;
 }
 
-.desktop-toolbar.expanded {
-  width: min(860px, calc(100vw - 32px));
+.app-bottom-nav {
+  padding-top: 0.375rem;
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
 }
 
-/* Layar ponsel / PWA sempit: tampilan penuh tepi ke tepi */
-@media (max-width: 520px) {
-  .stage-wrapper {
-    padding: 0;
-    gap: 0;
+/* Compact vertical chrome when a phone is rotated to landscape */
+@media (max-height: 480px) and (orientation: landscape) {
+  .app-header {
+    padding-top: max(0.375rem, env(safe-area-inset-top));
+    padding-bottom: 0.375rem;
   }
-  .desktop-toolbar {
-    display: none !important;
+  .app-bottom-nav {
+    padding-top: 0.15rem;
+    padding-bottom: max(0.15rem, env(safe-area-inset-bottom));
   }
-  .phone-frame,
-  .phone-frame.expanded {
-    width: 100vw;
-    height: 100dvh;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
+  .app-bottom-nav .nav-btn {
+    min-height: 38px !important;
+    flex-direction: row !important;
+    gap: 0.375rem;
+    padding-top: 0.125rem !important;
+    padding-bottom: 0.125rem !important;
   }
-  .android-status-bar,
-  .android-gesture-bar {
-    display: none !important;
+  .app-bottom-nav .nav-pill {
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+}
+
+/* Prevent iOS Safari forced auto-zoom on form fields while preserving pinch-to-zoom */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  #phoneFrame input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  #phoneFrame select,
+  #phoneFrame textarea {
+    font-size: 16px !important;
   }
 }
 
@@ -268,11 +266,18 @@ body {
   border-color: var(--border) !important;
 }
 
-#phoneFrame input,
-#phoneFrame select {
+#phoneFrame input:not([type="range"]),
+#phoneFrame select,
+#phoneFrame textarea {
   background-color: var(--bg-subtle) !important;
   color: var(--text-main) !important;
   border-color: var(--border) !important;
+}
+
+#phoneFrame input::placeholder,
+#phoneFrame textarea::placeholder {
+  color: var(--text-light) !important;
+  opacity: 0.85;
 }
 
 #phoneFrame[data-theme="dark"] .bg-\[\#ECFDF5\] {
@@ -299,14 +304,6 @@ body {
 
 #phoneFrame[data-theme="dark"] .text-\[\#B91C1C\] {
   color: #FCA5A5 !important;
-}
-
-#phoneFrame[data-theme="dark"] .android-gesture-bar > div {
-  background-color: rgba(255, 255, 255, 0.28) !important;
-}
-
-#phoneFrame[data-theme="dark"] .android-status-bar span.rounded-full {
-  background-color: #050505 !important;
 }
 
 /* Kajian sentence highlight & selection mode */

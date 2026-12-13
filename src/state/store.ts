@@ -51,7 +51,7 @@ import type {
   VersionManifest
 } from '../types/library';
 
-export const APP_VERSION = '2.1.14';
+export const APP_VERSION = '2.1.15';
 export const STORAGE_KEY = 'mudzakaroh_maktabah_v1_state';
 
 export const FLAG_REASONS = [
@@ -217,6 +217,13 @@ export interface AppState {
   resetNewPassword: string;
   resetPasswordLoading: boolean;
   resetPasswordMessage: string;
+  showChangeAdminPinModal: boolean;
+  changePinCurrent: string;
+  changePinNew: string;
+  changePinConfirm: string;
+  changePinLoading: boolean;
+  changePinError: string;
+  changePinSuccessMessage: string;
 }
 
 export const state: AppState = {
@@ -325,7 +332,14 @@ export const state: AppState = {
   resetTargetUser: null,
   resetNewPassword: '',
   resetPasswordLoading: false,
-  resetPasswordMessage: ''
+  resetPasswordMessage: '',
+  showChangeAdminPinModal: false,
+  changePinCurrent: '',
+  changePinNew: '',
+  changePinConfirm: '',
+  changePinLoading: false,
+  changePinError: '',
+  changePinSuccessMessage: ''
 };
 
 type Listener = () => void;
@@ -878,6 +892,12 @@ export async function demoteSuperAdminWithCloud(): Promise<void> {
   state.adminUsersError = '';
   state.resetTargetUser = null;
   state.resetNewPassword = '';
+  state.showChangeAdminPinModal = false;
+  state.changePinCurrent = '';
+  state.changePinNew = '';
+  state.changePinConfirm = '';
+  state.changePinError = '';
+  state.changePinSuccessMessage = '';
   state.audioEditorTarget = null;
   state.audioDraftLink = '';
   state.audioDraftTranscript = '';
@@ -958,6 +978,13 @@ export function handleSessionExpiredOn401(
   state.resetTargetUser = null;
   state.resetNewPassword = '';
   state.resetPasswordMessage = '';
+  state.showChangeAdminPinModal = false;
+  state.changePinCurrent = '';
+  state.changePinNew = '';
+  state.changePinConfirm = '';
+  state.changePinLoading = false;
+  state.changePinError = '';
+  state.changePinSuccessMessage = '';
   saveState();
   notifyRender(true);
 }
@@ -998,6 +1025,13 @@ export function logoutWithCloud(): void {
   state.resetTargetUser = null;
   state.resetNewPassword = '';
   state.resetPasswordMessage = '';
+  state.showChangeAdminPinModal = false;
+  state.changePinCurrent = '';
+  state.changePinNew = '';
+  state.changePinConfirm = '';
+  state.changePinLoading = false;
+  state.changePinError = '';
+  state.changePinSuccessMessage = '';
   saveState();
   notifyRender(true);
 }
@@ -1600,6 +1634,76 @@ export async function submitResetStudentPassword(): Promise<void> {
     state.resetPasswordMessage = err instanceof Error ? err.message : 'Gagal mereset kata sandi.';
   } finally {
     state.resetPasswordLoading = false;
+    notifyRender();
+  }
+}
+
+export function openChangeAdminPinModal(): void {
+  if (!state.isSuperAdmin) return;
+  state.showChangeAdminPinModal = true;
+  state.changePinCurrent = '';
+  state.changePinNew = '';
+  state.changePinConfirm = '';
+  state.changePinError = '';
+  state.changePinSuccessMessage = '';
+  notifyRender();
+}
+
+export function closeChangeAdminPinModal(): void {
+  state.showChangeAdminPinModal = false;
+  state.changePinCurrent = '';
+  state.changePinNew = '';
+  state.changePinConfirm = '';
+  state.changePinError = '';
+  notifyRender();
+}
+
+export async function submitChangeAdminPin(): Promise<void> {
+  if (!state.isSuperAdmin || state.changePinLoading) return;
+  const curPin = state.changePinCurrent.trim();
+  const newPin = state.changePinNew.trim();
+  const confPin = state.changePinConfirm.trim();
+
+  if (!curPin || !newPin) {
+    state.changePinError = 'Kata sandi Super Admin lama dan baru wajib diisi.';
+    notifyRender();
+    return;
+  }
+  if (newPin.length < 8 || newPin.length > 128) {
+    state.changePinError = 'Kata sandi Super Admin baru harus terdiri dari 8–128 karakter.';
+    notifyRender();
+    return;
+  }
+  if (newPin !== confPin) {
+    state.changePinError = 'Konfirmasi kata sandi baru tidak cocok.';
+    notifyRender();
+    return;
+  }
+  if (!state.authToken) {
+    state.changePinError = 'Sesi cloud diperlukan untuk mengubah sandi Super Admin.';
+    notifyRender();
+    return;
+  }
+
+  state.changePinLoading = true;
+  state.changePinError = '';
+  notifyRender();
+  try {
+    const msg = await syncService.changeAdminPin(state.authToken, curPin, newPin);
+    state.showChangeAdminPinModal = false;
+    state.changePinCurrent = '';
+    state.changePinNew = '';
+    state.changePinConfirm = '';
+    state.changePinError = '';
+    state.changePinSuccessMessage = msg;
+  } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 401) {
+      handleSessionExpiredOn401();
+      return;
+    }
+    state.changePinError = err instanceof Error ? err.message : 'Gagal memperbarui sandi Super Admin.';
+  } finally {
+    state.changePinLoading = false;
     notifyRender();
   }
 }

@@ -7,6 +7,7 @@ import {
   clearAllAudioCache,
   clearKajianMarker,
   closeBulkAudioModal,
+  closeChangeAdminPinModal,
   closeSubtopicAudioEditor,
   curBookMeta,
   curUnit,
@@ -25,6 +26,7 @@ import {
   notifyRender,
   openBook,
   openBulkAudioModal,
+  openChangeAdminPinModal,
   openSubtopicAudioEditor,
   playOrToggleSubtopicAudio,
   refreshAccessConfig,
@@ -39,6 +41,7 @@ import {
   scheduleCloudSync,
   state,
   submitBulkAudioImport,
+  submitChangeAdminPin,
   submitResetStudentPassword,
   subscribe,
   syncAccessConfigToCloud,
@@ -55,32 +58,6 @@ import type {
 } from './types/library';
 import { renderApp, renderMainAndIcons } from './ui/layout';
 import { parseKitabPage } from './utils/formatters';
-
-function updateClock(): void {
-  const el = document.getElementById('androidClock');
-  if (!el) return;
-  const now = new Date();
-  el.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-}
-
-function setFrameMode(mode: 'phone' | 'expanded'): void {
-  const frame = document.getElementById('phoneFrame');
-  const bar = document.getElementById('desktopToolbar');
-  const btnP = document.getElementById('btnModePhone');
-  const btnT = document.getElementById('btnModeTablet');
-  if (!frame || !bar || !btnP || !btnT) return;
-  if (mode === 'expanded') {
-    frame.classList.add('expanded');
-    bar.classList.add('expanded');
-    btnT.className = 'px-2.5 py-1 rounded-full font-medium transition-colors bg-emeraldDeep text-white';
-    btnP.className = 'px-2.5 py-1 rounded-full font-medium transition-colors text-inkMuted hover:text-ink';
-  } else {
-    frame.classList.remove('expanded');
-    bar.classList.remove('expanded');
-    btnP.className = 'px-2.5 py-1 rounded-full font-medium transition-colors bg-emeraldDeep text-white';
-    btnT.className = 'px-2.5 py-1 rounded-full font-medium transition-colors text-inkMuted hover:text-ink';
-  }
-}
 
 function setReaderTheme(theme: ReaderTheme): void {
   state.readerTheme = theme;
@@ -593,9 +570,6 @@ function jumpToActiveAudioSubtopic(): void {
 
 function runEnterOrClickAction(action: string, el: HTMLElement): void {
   switch (action) {
-    case 'set-frame-mode':
-      setFrameMode(el.dataset.mode === 'expanded' ? 'expanded' : 'phone');
-      break;
     case 'set-reader-theme': {
       const t = el.dataset.theme as ReaderTheme;
       if (t === 'light' || t === 'cream' || t === 'dark') setReaderTheme(t);
@@ -852,6 +826,15 @@ function runEnterOrClickAction(action: string, el: HTMLElement): void {
     case 'confirm-reset-student-password':
       void submitResetStudentPassword();
       break;
+    case 'open-change-admin-pin-modal':
+      openChangeAdminPinModal();
+      break;
+    case 'close-change-admin-pin-modal':
+      closeChangeAdminPinModal();
+      break;
+    case 'submit-change-admin-pin':
+      void submitChangeAdminPin();
+      break;
     case 'toggle-auto-update':
       state.autoUpdateEnabled = !state.autoUpdateEnabled;
       saveState();
@@ -986,6 +969,15 @@ document.addEventListener('input', (ev) => {
     case 'reset-new-password':
       state.resetNewPassword = target.value;
       break;
+    case 'change-pin-current':
+      state.changePinCurrent = target.value;
+      break;
+    case 'change-pin-new':
+      state.changePinNew = target.value;
+      break;
+    case 'change-pin-confirm':
+      state.changePinConfirm = target.value;
+      break;
     case 'seek-audio':
       audioPlayer.seekToPercent(Number(target.value || 0));
       break;
@@ -1009,6 +1001,40 @@ document.addEventListener('change', (ev) => {
 });
 
 document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    if (state.audioEditorTarget) {
+      closeSubtopicAudioEditor();
+      return;
+    }
+    if (state.showBulkAudioModal) {
+      closeBulkAudioModal();
+      return;
+    }
+    if (state.kajianEditorKind) {
+      closeKajianEditor();
+      return;
+    }
+    if (state.kajianSelectionKind) {
+      cancelKajianSelection();
+      return;
+    }
+    if (state.resetTargetUser) {
+      closeResetPasswordModal();
+      return;
+    }
+    if (state.showChangeAdminPinModal) {
+      closeChangeAdminPinModal();
+      return;
+    }
+    if (state.showAdminModal) {
+      closeAdminModal();
+      return;
+    }
+    if (state.openFlagKey) {
+      closeFlagEditor();
+      return;
+    }
+  }
   if (ev.key !== 'Enter') return;
   const target = ev.target as HTMLElement | null;
   const enterAction = target?.dataset?.enterAction;
@@ -1027,7 +1053,11 @@ window.addEventListener('online', () => {
   }
 });
 
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
 subscribe(renderApp);
-updateClock();
-setInterval(updateClock, 30000);
 void initializeApp();

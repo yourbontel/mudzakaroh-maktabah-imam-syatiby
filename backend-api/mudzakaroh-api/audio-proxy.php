@@ -205,6 +205,18 @@ function ensureCachedDriveFile(string $fileId, array $meta): string
         @unlink($cachePath);
     }
 
+    $lockPath = $cachePath . '.lock';
+    $lockFp = @fopen($lockPath, 'cb');
+    if ($lockFp) {
+        @flock($lockFp, LOCK_EX);
+        clearstatcache(true, $cachePath);
+        if (is_file($cachePath) && (time() - (int) @filemtime($cachePath)) < $ttl && isValidCachedFile($cachePath, $kind)) {
+            @flock($lockFp, LOCK_UN);
+            @fclose($lockFp);
+            return $cachePath;
+        }
+    }
+
     $candidates = [
         'https://drive.usercontent.google.com/download?id=' . rawurlencode($fileId) . '&export=download&confirm=t',
         'https://drive.google.com/uc?export=download&confirm=t&id=' . rawurlencode($fileId),
@@ -283,11 +295,20 @@ function ensureCachedDriveFile(string $fileId, array $meta): string
             isValidCachedFile($tmpPath, $kind)
         ) {
             if (@rename($tmpPath, $cachePath)) {
+                if ($lockFp) {
+                    @flock($lockFp, LOCK_UN);
+                    @fclose($lockFp);
+                }
                 return $cachePath;
             }
         }
         @unlink($tmpPath);
         $lastError = $aborted !== '' ? $aborted : ($curlErr !== '' ? $curlErr : 'HTTP ' . $httpCode);
+    }
+
+    if ($lockFp) {
+        @flock($lockFp, LOCK_UN);
+        @fclose($lockFp);
     }
 
     // Jika refresh gagal tetapi cache lama yang valid masih ada, tetap layani agar tidak downtime
